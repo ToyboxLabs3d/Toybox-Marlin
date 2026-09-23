@@ -85,7 +85,7 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
   if (!did_save_position[slot]) return;
 
   SERIAL_ECHOLNPGM(STR_RESTORING_POSITION, slot);
-  GcodeSuite::M209_report();
+  // GcodeSuite::M209_report();
 
 
   const bool restore_feedrate = parser.boolval('Q');
@@ -137,7 +137,7 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
     // Just set E to the saved position without moving it
     TERN_(HAS_EXTRUDERS, SYNC_E(stored_position[slot].e, stored_planner_e_position_mm[slot]));
     report_current_position();
-    GcodeSuite::M209_report();
+    // GcodeSuite::M209_report();
     return;
   }
 
@@ -167,7 +167,7 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
   DEBUG_EOL();
 
   report_current_position();
-  GcodeSuite::M209_report();
+  // GcodeSuite::M209_report();
 }
 
 #endif // SAVED_POSITIONS

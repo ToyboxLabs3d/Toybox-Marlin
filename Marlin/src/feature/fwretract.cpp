@@ -295,7 +295,7 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 
   #ifdef TBOX_ADV_AUTORETRACT
     SERIAL_ECHOLNPGM("<< FWRetract::retract() retracting: ", AS_DIGIT(retracting));
-    M209_report();
+    // M209_report();
   #endif
   /* // debugging
         SERIAL_ECHOLNPGM("retracting ", AS_DIGIT(retracting));
@@ -464,7 +464,10 @@ void FWRetract::M208_report() {
    *   moves will be classified as retraction.
    */
   void FWRetract::M209() {
-    if (!parser.seen('S')) return M209_report();
+    if (!parser.seen('S')){
+      M209_report();
+      return;
+    }
     if (MIN_AUTORETRACT <= MAX_AUTORETRACT){
       #ifdef TBOX_ADV_AUTORETRACT
         AutoRetractMode mode;
@@ -474,7 +477,8 @@ void FWRetract::M208_report() {
           uint8_t mode_byte = parser.value_byte();
           if(mode_byte >= static_cast<uint8_t>(AutoRetractMode::NUM_MODES)){
             SERIAL_ECHOLNPGM("Invalid autoretract mode ", mode_byte);
-            return M209_report();
+            M209_report();
+            return;
           }
           mode = static_cast<AutoRetractMode>(mode_byte);
         }
