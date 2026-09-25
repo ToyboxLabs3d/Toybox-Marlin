@@ -43,7 +43,7 @@
 #endif
 
 #ifdef ENV_ALPHA4
-// 添加 CS1237 头文件（与 G29 一致）
+// 添加 CS1237 头文件（与 G29 一致）(Add CS1237 header, consistent with G29)
 #include "../../HAL/HC32/cs1237.h"
 #endif
 /**
@@ -69,7 +69,7 @@ void GcodeSuite::G30() {
 
   if (probe.can_reach(probepos)) {
 #ifdef ENV_ALPHA4
-    // ========== 加入 CS1237 初始化 ==========
+    // ========== 加入 CS1237 初始化 ========== (Add CS1237 initialization)
     cs1237.leveling_flg = 1;
     cs1237.set_zero();
     // =======================================
@@ -94,28 +94,28 @@ void GcodeSuite::G30() {
     #ifdef ENV_ALPHA4
     float measured_z;
 
-    // 1. 部署探针（启用限位信号）
+    // 1. 部署探针（启用限位信号）(Deploy the probe, enabling the endstop signal)
     if (probe.deploy()) {
       measured_z = NAN;
     } else {
-      // 2. 临时关闭软限位，让 Z 轴可以移动到触发点（往往在 Z=0 以下）
+      // 2. 临时关闭软限位，让 Z 轴可以移动到触发点（往往在 Z=0 以下）(Temporarily disable soft endstops so Z can move to the trigger point, often below Z=0)
       TemporaryGlobalEndstopsState unlock(false);
 
-      // 3. 计算目标 Z 坐标（与原生 run_z_probe 一致）
+      // 3. 计算目标 Z 坐标（与原生 run_z_probe 一致）(Compute target Z coordinate, consistent with native run_z_probe)
       float zoffs = -probe.offset.z;
       #if HAS_HOTEND_OFFSET
         zoffs += hotend_offset[active_extruder].z;
       #endif
       const float targetZ = zoffs + Z_PROBE_LOW_POINT;
 
-      // 4. 执行单次慢速下探
+      // 4. 执行单次慢速下探 (Perform a single slow probe move downward)
       do_blocking_move_to_z(targetZ, MMM_TO_MMS(Z_PROBE_FEEDRATE_SLOW));
 
-      // 5. 根据触发状态计算实际高度
+      // 5. 根据触发状态计算实际高度 (Compute actual height based on trigger state)
       measured_z = PROBE_TRIGGERED() ? current_position.z + probe.offset.z : NAN;
 
     }
-    // ========== 清除 CS1237 标志 ==========
+    // ========== 清除 CS1237 标志 ========== (Clear CS1237 flag)
     cs1237.leveling_flg = 0;
     // =======================================
     #else

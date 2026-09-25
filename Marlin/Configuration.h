@@ -1498,7 +1498,10 @@
 #ifdef ENV_CHARLIE
 #define Z_MIN_PROBE_PIN  PB12
 #elif defined(ENV_ALPHA4)
-#define Z_MIN_PROBE_PIN  PB3        //对于ENV_ALPHA4，此管脚只是为了编译，不存在功能。已被cs1237替代。
+  // 对于ENV_ALPHA4，此管脚只是为了编译，不存在功能。已被cs1237替代。
+  // (For ENV_ALPHA4 this pin exists only for compilation and has no function.
+  // It has been replaced by cs1237.)
+  #define Z_MIN_PROBE_PIN  PB3
 #endif
 /**
  * Probe Type

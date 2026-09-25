@@ -28,7 +28,7 @@
 
 
 extern "C" void __attribute__((constructor)) _enable_fpu() {
-    SCB->CPACR |= 0x00F00000;   // 直接使能 FPU
+    SCB->CPACR |= 0x00F00000;   // 直接使能 FPU (Directly enable the FPU)
 }
 
 //
