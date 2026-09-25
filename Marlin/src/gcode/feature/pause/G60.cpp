@@ -128,7 +128,7 @@ void GcodeSuite::G60() {
     ", ", planner.get_axis_position_mm(E_AXIS));
   SERIAL_ECHOLNPGM("Stored planner e pos: ", stored_planner_e_position_mm[slot]);
   report_stored_position(slot);
-  GcodeSuite::M209_report();
+  // GcodeSuite::M209_report();
 }
 
 #endif // SAVED_POSITIONS
