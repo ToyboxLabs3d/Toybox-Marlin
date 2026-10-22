@@ -336,6 +336,9 @@ void quickstop_stepper();
  */
 void sync_plan_position();
 
+// Adopt the true machine position from the steppers after a silently-dropped move (fast-cancel). Not for endstop-aborted moves.
+void resync_position_from_steppers();
+
 #if HAS_EXTRUDERS
   void sync_plan_position_e();
 #endif

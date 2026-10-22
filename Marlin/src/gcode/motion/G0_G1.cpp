@@ -82,6 +82,11 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     }
   #endif
 
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel is in progress; return before mutating any retract/hop state for a move we won't run.
+    if(stop_running_move) return;
+  #endif
+
   #if ALL(FWRETRACT, FWRETRACT_AUTORETRACT)
 
     const float echange = destination.e - current_position.e;
@@ -135,15 +140,6 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     #endif
 
   #endif // FWRETRACT
-
-  #if ENABLED(TOYBOX_FAST_CMDS)
-    // FIXME (Toybox Alex): Do these stop running move commands invalidate the current position? 
-    // We already set the destination, but we're not applying it, and it will probably be overwritten
-    // later.
-    if(stop_running_move) {
-      return;
-    }
-  #endif
 
   // -- Toybox Alex: min move and safe move feature
 

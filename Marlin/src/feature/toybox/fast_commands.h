@@ -10,3 +10,7 @@ void fast_pause();
 #if HAS_FILAMENT_SENSOR
 void on_filament_runout();
 #endif // HAS_FILAMENT_SENSOR
+
+#if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
+void clear_queue_and_serial();
+#endif

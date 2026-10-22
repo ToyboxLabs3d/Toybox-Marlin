@@ -6,7 +6,7 @@
 #include "../../module/planner.h"
 
 #if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
-static void clear_queue_and_serial(){
+void clear_queue_and_serial(){
     do{
         SERIAL_IMPL.flush();
         for(auto i = 0; i < NUM_SERIAL; i++){

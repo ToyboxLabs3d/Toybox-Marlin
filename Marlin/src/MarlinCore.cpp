@@ -273,6 +273,10 @@
 #include "HAL/HC32/cs1237.h"
 #endif
 
+#if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
+#include "feature/toybox/fast_commands.h"
+#endif
+
 uint32_t cstick=0;
 
 PGMSTR(M112_KILL_STR, "M112 Shutdown");
@@ -1774,6 +1778,7 @@ void loop() {
     // leave stop_running_move set for at least one full loop after being set
     if(was_stopping_running_move){
       stop_running_move = false;
+      clear_queue_and_serial();
     }
     was_stopping_running_move = stop_running_move;
     #endif

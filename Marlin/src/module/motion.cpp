@@ -1057,6 +1057,11 @@ void set_current_from_steppers_for_axis(const AxisEnum axis) {
     current_position[axis] = pos[axis];
 }
 
+void resync_position_from_steppers() {
+  set_current_from_steppers_for_axis(ALL_AXES_ENUM);
+  sync_plan_position();
+}
+
 /**
  * Move the planner to the current position from wherever it last moved
  * (or from wherever it has been told it is located).
@@ -1230,6 +1235,11 @@ void do_blocking_move_to(NUM_AXIS_ARGS_(const_float_t) const_feedRate_t fr_mm_s/
   #endif
 
   planner.synchronize();
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel drops queued moves silently, so adopt the real stepper position instead of the unreached target.
+    if (stop_running_move) resync_position_from_steppers();
+  #endif
 }
 
 void do_blocking_move_to(const xy_pos_t &raw, const_feedRate_t fr_mm_s/*=0.0f*/) {
@@ -2503,16 +2513,18 @@ void prepare_line_to_destination() {
       // Get the ABC or XYZ positions in mm
       abce_pos_t target = planner.get_axis_positions_mm();
 
+      #if ENABLED(TOYBOX_FAST_CMDS)
+        // Bail before zeroing the planner position so planner/current/physical stay consistent on cancel.
+        if(stop_running_move){
+          return;
+        }
+      #endif
+
       target[axis] = 0;                         // Set the single homing axis to 0
       planner.set_machine_position_mm(target);  // Update the machine position
 
       #if HAS_DIST_MM_ARG
         const xyze_float_t cart_dist_mm{0};
-      #endif
-      #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
-          return;
-        }
       #endif
       // Set delta/cartesian axes directly
       target[axis] = distance;                  // The move will be towards the endstop
@@ -3063,7 +3075,9 @@ void prepare_line_to_destination() {
     #else // CARTESIAN / CORE / MARKFORGED_XY / MARKFORGED_YX
 
       #if ENABLED(TOYBOX_FAST_CMDS)
-      if(!stop_running_move)
+      if(stop_running_move)
+        set_axis_never_homed(axis);   // interrupted home: force a re-home instead of trusting a partial position
+      else
       #endif
       {
         set_axis_is_at_home(axis);
