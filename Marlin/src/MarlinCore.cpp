@@ -1778,7 +1778,6 @@ void loop() {
     // leave stop_running_move set for at least one full loop after being set
     if(was_stopping_running_move){
       stop_running_move = false;
-      clear_queue_and_serial();
     }
     was_stopping_running_move = stop_running_move;
     #endif

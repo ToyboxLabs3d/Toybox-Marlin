@@ -559,6 +559,7 @@ class Planner {
     #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
     static std::atomic<bool> need_to_clear;
     static void process_cleared_lines();
+    static void clear_cleared_lines();
     #endif
     
     private:

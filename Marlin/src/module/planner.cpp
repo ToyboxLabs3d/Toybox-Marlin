@@ -743,6 +743,10 @@ void Planner::process_cleared_lines() {
     SERIAL_ECHO_MSG("first_line_cleared: ", line);
   } 
 }
+// Reset the cleared-line marker without reporting it (fast-cancel doesn't resume).
+void Planner::clear_cleared_lines() {
+  _first_line_cleared = NO_LINE_NUMBER;
+}
 #endif
 
 /**

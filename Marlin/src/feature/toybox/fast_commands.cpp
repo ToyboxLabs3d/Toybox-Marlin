@@ -4,6 +4,7 @@
 #include "../../MarlinCore.h"
 #include "../../module/temperature.h"
 #include "../../module/planner.h"
+#include "../../module/motion.h"
 
 #if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
 void clear_queue_and_serial(){
@@ -22,16 +23,44 @@ void clear_queue_and_serial(){
 
 #if ENABLED(TOYBOX_FAST_CMDS)
 
+/**
+ * INCOMPLETE
+ * 
+ * Finish the current *block* then decelerate as fast as possible. Position continues to 
+ * be known, but we may be stopping mid-command. 
+ * 
+ * Clear all previously queued commands. 
+ * 
+ * If we're here, the ESP32 shouldn't be sending any further commands until it receives 
+ * the message "fast-cancel-done"
+ */
 void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
-    clear_queue_and_serial();
-    
+
     stop_running_move = true;
+    planner.need_to_clear = true;      // drop motion already buffered instead of running every parsed move
+    clear_queue_and_serial();
+    planner.synchronize();
+    planner.clear_cleared_lines();
+    resync_position_from_steppers();   // current_position was planned ahead of the flushed buffer; adopt the true stop
+
     thermalManager.disable_all_heaters();
 
-    SERIAL_ECHOLNPGM("fast-cancel-done");
+    // FIXME: move to MarlinCore where it sets stop_running_move = false.
+    SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
 }
 
+/**
+ * NOT WORKING
+ * 
+ * Finish the current *line* then decelerate as fast as possible. Position continues to 
+ * be known, and the last completed line will be reported to the ESP32. 
+ * 
+ * Clear all previously queued commands. 
+ * 
+ * If we're here, the ESP32 shouldn't be sending any further commands until it receives 
+ * the message "synced-after-stop"
+ */
 void fast_pause(){
     SERIAL_ECHOLNPGM(">> Fast Pause");
     planner.need_to_clear = true;

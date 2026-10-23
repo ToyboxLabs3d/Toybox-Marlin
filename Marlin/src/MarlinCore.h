@@ -27,8 +27,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-  #if ENABLED(TOYBOX_FAST_CMDS)
-extern bool stop_running_move;
+#if ENABLED(TOYBOX_FAST_CMDS)
+  extern bool stop_running_move;
 #endif
 
 void stop();
