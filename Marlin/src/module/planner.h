@@ -996,6 +996,11 @@ class Planner {
     // a Full Shutdown is required, or when endstops are hit)
     static void quick_stop();
 
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      // Ramp the in-flight motion to a stop within accel limits, then drop the rest of the buffer.
+      static void decelerate_and_flush();
+    #endif
+
     #if ENABLED(REALTIME_REPORTING_COMMANDS)
       // Force a quick pause of the machine (e.g., when a pause is required in the middle of move).
       // NOTE: Hard-stops will lose steps so encoders are highly recommended if using these!

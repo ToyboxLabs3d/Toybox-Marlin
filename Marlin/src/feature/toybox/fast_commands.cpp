@@ -38,7 +38,7 @@ void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
 
     stop_running_move = true;
-    planner.need_to_clear = true;      // drop motion already buffered instead of running every parsed move
+    planner.decelerate_and_flush();  
     clear_queue_and_serial();
     planner.synchronize();
     planner.clear_cleared_lines();

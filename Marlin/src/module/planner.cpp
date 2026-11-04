@@ -1637,6 +1637,66 @@ void Planner::quick_stop() {
   stepper.quick_stop();
 }
 
+#if ENABLED(TOYBOX_FAST_CMDS)
+
+// Ramp the in-flight motion to a stop within accel limits, then drop the rest of the buffer.
+// Prompt (bounded to the stopping distance) and skip-free (the kept tail ends at ~0).
+void Planner::decelerate_and_flush() {
+  const bool was_enabled = stepper.suspend();
+
+  uint8_t first_nonbusy = 0, last_kept = 0;
+  bool do_recalculate = false;
+
+  if (movesplanned()) {
+    first_nonbusy = block_buffer_nonbusy;                   // the busy tail can't be re-planned, so start here
+    if (first_nonbusy != block_buffer_head) {
+      // Speed^2 the busy block hands off; bleed this down to zero over the kept blocks.
+      float remaining_speed_sqr = block_buffer[first_nonbusy].entry_speed_sqr;
+      last_kept = first_nonbusy;
+
+      for (uint8_t index = first_nonbusy;;) {
+        block_t * const block = &block_buffer[index];
+        if (block->is_move()) {
+          remaining_speed_sqr -= 2.0f * block->acceleration * block->millimeters;
+        }
+        last_kept = index;
+        if (remaining_speed_sqr <= 0.0f) {
+          break;                                            // enough distance to reach 0 by the end of this block
+        }
+        const uint8_t next_index = next_block_index(index);
+        if (next_index == block_buffer_head) {
+          break;                                            // out of buffered distance (best effort)
+        }
+        index = next_index;
+      }
+
+      block_buffer_head = next_block_index(last_kept);       // drop everything after the kept tail
+      for (uint8_t index = first_nonbusy;; index = next_block_index(index)) {
+        block_buffer[index].flag.recalculate = true;
+        if (index == last_kept) {
+          break;
+        }
+      }
+      do_recalculate = true;
+    }
+  }
+
+  if (was_enabled) {
+    stepper.wake_up();
+  }
+
+  // Re-plan the kept tail to decelerate to zero (ISR live: busy block untouched, and a flagged
+  // block is never run mid-recompute - get_current_block returns nullptr and the ISR retries).
+  if (do_recalculate && movesplanned()) {
+    recalculate(0.0f);
+    if (was_enabled) {
+      stepper.wake_up();   // in case the ISR idled on a still-flagged block while recalculate ran
+    }
+  }
+}
+
+#endif
+
 #if ENABLED(REALTIME_REPORTING_COMMANDS)
 
   void Planner::quick_pause() {
