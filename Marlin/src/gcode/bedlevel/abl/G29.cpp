@@ -63,13 +63,6 @@
   #include "../../../HAL/HC32/cs1237.h"
 #endif
 
-#ifdef ENV_ALPHA4
-class CS1237LevelingGuard {
-  public:
-  CS1237LevelingGuard()  { cs1237.leveling_flg = 1; }
-  ~CS1237LevelingGuard() { cs1237.leveling_flg = 0; }
-};
-#endif
 
 #if ABL_USES_GRID
   #if ENABLED(PROBE_Y_FIRST)
@@ -242,7 +235,7 @@ public:
  */
 G29_TYPE GcodeSuite::G29() {
   #ifdef ENV_ALPHA4
-    CS1237LevelingGuard cs1237_guard;   // 生命期覆盖整个函数 (lifetime spans the entire function)
+    CS1237PollingEnabler polling_enabler(&cs1237);
   #endif
 
   DEBUG_SECTION(log_G29, "G29", DEBUGGING(LEVELING));

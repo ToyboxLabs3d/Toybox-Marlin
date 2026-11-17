@@ -779,9 +779,7 @@ void idle(const bool no_stepper_sleep/*=false*/) {
     CodeProfiler idle_profiler;
   #endif
 #ifdef ENV_ALPHA4
-  if((cs1237.homing_flg == 1)||(cs1237.leveling_flg == 1)||(cs1237.endstop_report_flg == 1)){
-    cs1237.calc_trigger_state();
-  }
+  cs1237.process();
 #endif
   #if ENABLED(MARLIN_DEV_MODE)
     static uint16_t idle_depth = 0;

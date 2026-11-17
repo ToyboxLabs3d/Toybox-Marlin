@@ -2812,6 +2812,7 @@ void prepare_line_to_destination() {
         TERN_(BD_SENSOR, bdl.config_state = BDS_HOMING_Z);
 // seems like this doesn't do anything.
 #ifdef ENV_ALPHA4
+        #error "Toybox Alex: Seems broken. This #define combination not used"
         //CS1237 initial values
         cs1237_set_zero(&cs1237);
         cs1237.homing_flg = 1;

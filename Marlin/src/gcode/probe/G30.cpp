@@ -70,7 +70,7 @@ void GcodeSuite::G30() {
   if (probe.can_reach(probepos)) {
 #ifdef ENV_ALPHA4
     // ========== 加入 CS1237 初始化 ========== (Add CS1237 initialization)
-    cs1237.leveling_flg = 1;
+    CS1237PollingEnabler polling_enabler(&cs1237);
     cs1237.set_zero();
     // =======================================
 #endif
@@ -115,9 +115,6 @@ void GcodeSuite::G30() {
       measured_z = PROBE_TRIGGERED() ? current_position.z + probe.offset.z : NAN;
 
     }
-    // ========== 清除 CS1237 标志 ========== (Clear CS1237 flag)
-    cs1237.leveling_flg = 0;
-    // =======================================
     #else
     const float measured_z = probe.probe_at_point(probepos, raise_after);
     #endif
