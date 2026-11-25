@@ -69,19 +69,24 @@
 // @section machine
 
 // Choose the name from boards.h that matches your setup
- #ifndef MOTHERBOARD
+#ifndef MOTHERBOARD
 
-   #ifdef ENV_CHARLIE
-     #define MOTHERBOARD BOARD_ESP32_HC_V4_1 
-   #elif defined(ENV_ALPHA3)
-     #define MOTHERBOARD BOARD_ESP32_HC_V1_5  
+  #ifdef ENV_CHARLIE
+    #define MOTHERBOARD BOARD_ESP32_HC_V4_1 
+  #elif defined(ENV_ALPHA3)
+    #define MOTHERBOARD BOARD_ESP32_HC_V1_5  
   #elif defined(ENV_ALPHA4)
-     #define MOTHERBOARD BOARD_ESP32_HC_V2_4
-   #else 
-     #define MOTHERBOARD BOARD_RAMPS_14_EFB
-   #endif
+    #define MOTHERBOARD BOARD_ESP32_HC_V2_4
+  #else 
+    #define MOTHERBOARD BOARD_RAMPS_14_EFB
+  #endif
 
- #endif
+#endif
+
+
+// act like z can move on it's own when the steppers are off 
+// since the user could move it
+#define Z_CAN_FALL_DOWN 
 
 
 #define TOYBOX_FAST_CMDS
@@ -2050,7 +2055,7 @@
 #define Y_MIN_POS 0
 
 #ifdef ENV_ALPHA4
-  #define Z_MIN_POS -10
+  #define Z_MIN_POS -5
 #else
   #define Z_MIN_POS 0
 #endif

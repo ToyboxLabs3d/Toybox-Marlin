@@ -110,6 +110,13 @@
     report_all_axis_pos(diff);
 
     TERN_(FULL_REPORT_TO_HOST_FEATURE, report_current_grblstate_moving());
+    SERIAL_ECHOLNPGM("z min trusted: ", z_min_trusted);
+    SERIAL_ECHOPGM("Homed:");
+    const char axes[] = { 'X', 'Y', 'Z'}; // indecies have to match the rest of this program
+    for (uint8_t i = 0; i < COUNT(axes); i++){
+      SERIAL_ECHOPGM(" ", C(axes[i]), ": ", axis_was_homed((AxisEnum)i));
+    }
+    SERIAL_ECHOLNPGM("");
   }
 
 #endif // M114_DETAIL
