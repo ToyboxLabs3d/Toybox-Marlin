@@ -29,14 +29,34 @@
 #include <wiring_analog.h>
 #include <drivers/gpio/gpio.h>
 
+// TODO (Toybox Alex): Clean up these defines (ie add new ones)
+#if defined(HAS_FAKE_RUNOUT_PIN) || defined(Z_PROBE_CS1237)
+#include "../../feature/toybox/dummy_pins.h"  
+#endif
 
-#if HAS_FILAMENT_SENSOR
+
+#if defined(HAS_FAKE_RUNOUT_PIN)
   extern uint32_t raw_HALL_ADC_value;
   extern bool simulate_filament_runout;
   extern bool fake_filament_pin_state;
-  #define READ(IO) ((IO) == FIL_RUNOUT_PIN ? _FIL_RUNOUT_FAKE_READ(): _READ(IO))
+  #define READ(IO) ((IO) == TB_FAKE_FIL_RUNOUT_PIN ? _FIL_RUNOUT_FAKE_READ(): _READ(IO))
   #define _FIL_RUNOUT_FAKE_READ() ((simulate_filament_runout || fake_filament_pin_state) ? HIGH : LOW)
   #define _READ(IO) (GPIO_GetBit(IO) ? HIGH : LOW)
+  // FIXME (Toybox Alex): Need better defines for this
+#elif defined(Z_PROBE_CS1237)
+  #define READ(IO) ({                                               \
+    unsigned int result;                                            \
+    const gpio_pin_t pin = (IO);                                    \
+    switch(pin) {                                                   \
+      case TB_FAKE_PROBE_PIN: /* dummy Z_MIN_PROBE_PIN for A4 */    \
+        result = cs1237.get_fake_probe_pin_state() ? HIGH : LOW;    \
+        break;                                                      \
+      default:                                                      \
+        result = GPIO_GetBit(pin) ? HIGH : LOW;                     \
+        break;                                                      \
+    }                                                               \
+    result;                                                         \
+  })
 #else
   #define READ(IO) (GPIO_GetBit(IO) ? HIGH : LOW)
 #endif

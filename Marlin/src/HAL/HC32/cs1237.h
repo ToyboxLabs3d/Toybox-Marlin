@@ -25,6 +25,7 @@ public:
     int32_t get_threshold();
     int32_t get_current_value();
     void check_trigger_state();
+    void clear_trigger_state();
     uint32_t get_raw_data();
 
     FORCE_INLINE void process(){
@@ -54,7 +55,7 @@ private:
     
     int32_t _zero_val;
     int32_t _threshold;
-    int8_t _fake_probe_pin_state;
+    uint8_t _fake_probe_pin_state;
 
     stc_port_init_t _stcPortInit;
 

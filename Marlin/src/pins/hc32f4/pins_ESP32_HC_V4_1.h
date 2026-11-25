@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include "../../feature/toybox/dummy_pins.h"
+
 
 //
 // ASD ESP32-HC V4.1 (HC32f460kcta)
@@ -109,14 +111,17 @@
 // Filament Runout Sensor
 //
 #if HAS_FILAMENT_SENSOR
-#define FIL_RUNOUT_PIN 1001 // Dummy pin
+#define FIL_RUNOUT_PIN TB_FAKE_FIL_RUNOUT_PIN // Dummy pin
 #endif
 #ifndef FIL_RUNOUT_PIN
   #define FIL_RUNOUT_PIN                    -1   // "Pulled-high" *
 #endif
 
-#if HAS_FILAMENT_SENSOR && defined(ENV_CHARLIE)
-  #define FIL_HALL_PIN                    PA5   // HALL
+#if HAS_FILAMENT_SENSOR
+  #ifndef HAS_FAKE_RUNOUT_PIN
+    #error "This board requires HAS_FAKE_RUNOUT_PIN to have a runnout sensor"
+  #endif
+  #define FIL_RUNOUT_PIN TB_FAKE_FIL_RUNOUT_PIN 
 #endif
 #ifdef FIL_HALL_PIN
   #define HAS_HALL_SENSOR                   1

@@ -1501,12 +1501,9 @@
  *    - Normally-open (NO) also connect to 5V.
  */
 #ifdef ENV_CHARLIE
-#define Z_MIN_PROBE_PIN  PB12
+  #define Z_MIN_PROBE_PIN  PB12
 #elif defined(ENV_ALPHA4)
-  // 对于ENV_ALPHA4，此管脚只是为了编译，不存在功能。已被cs1237替代。
-  // (For ENV_ALPHA4 this pin exists only for compilation and has no function.
-  // It has been replaced by cs1237.)
-  #define Z_MIN_PROBE_PIN  PB3
+  #define Z_PROBE_CS1237
 #endif
 /**
  * Probe Type
@@ -2141,7 +2138,8 @@
  * For other boards you may need to define FIL_RUNOUT_PIN, FIL_RUNOUT2_PIN, etc.
  */
 #ifdef ENV_CHARLIE
-// #define FILAMENT_RUNOUT_SENSOR
+  // #define FILAMENT_RUNOUT_SENSOR
+  // #define HAS_FAKE_RUNOUT_PIN
 #endif
 #if ENABLED(FILAMENT_RUNOUT_SENSOR)
   #define FIL_RUNOUT_ENABLED_DEFAULT true // Enable the sensor on startup. Override with M412 followed by M500.

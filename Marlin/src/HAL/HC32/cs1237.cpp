@@ -27,8 +27,20 @@
 
 #define ZERO_TIMES                      1
 
+#define MAX_SIMULTANEOUS_POLLING_REASONS 2
+
 #define NANOS_PER_SEC 1'000'000'000ULL
 #define MICROS_PER_SEC 1'000'000ULL
+
+#define INITIAL_ZERO_VALUE (-1351)
+
+#if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
+    #define FAKE_PROBE_PIN_NOT_TRIGGERED 1
+    #define FAKE_PROBE_PIN_TRIGGERED 0
+#else
+    #define FAKE_PROBE_PIN_NOT_TRIGGERED 0
+    #define FAKE_PROBE_PIN_TRIGGERED 1
+#endif
 
 
 // static uint32_t pop_counts[32] = {0};
@@ -39,7 +51,6 @@ static void st_timer_init(void) {
 
 
 static int delay_us(uint32_t us) {
-
     const uint32_t start = DWT->CYCCNT;
     const uint32_t cycles = uint32_t(uint64_t(us) * F_SYSTEM_CLOCK / MICROS_PER_SEC);
     
@@ -47,8 +58,11 @@ static int delay_us(uint32_t us) {
     return 0;
 }
 
-static int delay_ns(uint32_t ns) {
-
+/**
+ * Delay for a specified number of nanoseconds.
+ * I don't think this is tested.
+ */
+[[maybe_unused]] static int delay_ns(uint32_t ns) {
     const uint32_t start = DWT->CYCCNT;
     const uint32_t cycles = uint32_t(uint64_t(ns) * F_SYSTEM_CLOCK / NANOS_PER_SEC);
     
@@ -270,36 +284,35 @@ int32_t CS1237::get_current_value()
     return median;
 }
 
-void CS1237::_config_init()
-{
-    uint8_t config = 0;
-
+void CS1237::_config_init() {
     _power_down();
+
+    // Toybox Alex: Why are we doing this twice?
     dwt_delay_ms(100);
     _write_config();
     dwt_delay_ms(100);  
-
     _write_config();
-    config = _read_config();
+    const uint8_t config = _read_config();
 
-    if(config != 0x3C)
-    {
+    if(config != 0x3C){ // TODO (Toybox Alex): Get rid of this hardcoded magic value
         _write_config();
     }
     
-    _fake_probe_pin_state = 1;
+    _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
     set_threshold(CS1237_THRESHOLD);
-    set_zero();
+    _zero_val = INITIAL_ZERO_VALUE; // might already be pressing into the bed, 
+                                    // so we have to just guess here instead of reading from the sensor
 }
 
 //获取触发状态 (Get trigger state)
 //根据configuration.h设置的Z_MIN_PROBE_ENDSTOP_HIT_STATE (Based on Z_MIN_PROBE_ENDSTOP_HIT_STATE set in configuration.h)
 //如果Z_MIN_PROBE_ENDSTOP_HIT_STATE为HIGH时，返回1为触发，发回0为未触发； (When HIGH: returns 1 = triggered, 0 = not triggered)
 //如果Z_MIN_PROBE_ENDSTOP_HIT_STATE为LOW时，返回0为触发，发回1为未触发； (When LOW: returns 0 = triggered, 1 = not triggered)
-uint8_t CS1237::get_fake_probe_pin_state()
-{
+uint8_t CS1237::get_fake_probe_pin_state(){
     return _fake_probe_pin_state;
 }
+
+
 
 //根据触发阈值，计算当前压力值是否达到触发条件。 (Compare current pressure value against trigger threshold)
 //此函数会根据阈值，计算得到cs1237.cs_trigger_state的状态值 (This function updates cs1237._fake_probe_pin_state based on the threshold)
@@ -313,30 +326,33 @@ void CS1237::check_trigger_state()
 
     // Alex: Not sure what the point of this is. All real values are negative with much higher magnitude than 20.
     // I'm not sure what significance distance from zero has in this context.
-    if(fabs(value) <20) {
+    if(abs(value) <20) {
         SERIAL_ECHOLN("CS1237: value too small, ignoring. Value: ", value);
         return;
     }
 
-    // TODO (Toybox Alex): Why are we using abs here?
-    // seems like we could test the sign here to detect the direction of the trigger
-    // and therefore dectect errors.
-    const int32_t current_val = fabs((value - _zero_val)); 
-        
-    if(current_val >= _threshold) {
 
-        #if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
-            _fake_probe_pin_state = 0;   // 相当于低电平触发 (Equivalent to active-low trigger)
-        #else
-            _fake_probe_pin_state = 1;   // 相当于高电平触发 (Equivalent to active-high trigger)
-        #endif
-    }else {
-        #if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
-            _fake_probe_pin_state = 1;   // 相当于低电平未触发 (Equivalent to active-low not triggered)
-        #else
-            _fake_probe_pin_state = 0;   // 相当于高电平未触发 (Equivalent to active-high not triggered)
-        #endif
-    }     
+    const int32_t abs_diff = abs(value - _zero_val);
+    const int8_t sign = (value - _zero_val) >= 0 ? !!abs_diff : -1;
+    const uint8_t prev_fake_pin_state = _fake_probe_pin_state;
+    if(sign < 0 && abs_diff >= _threshold) {
+        SERIAL_ECHOLN("Error: CS1237: Negative spike detected. Value: ", value, " abs diff: ", abs_diff, " zero: ", _zero_val);
+        _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
+        return;
+    }
+    _fake_probe_pin_state = (abs_diff >= _threshold) 
+                                ? FAKE_PROBE_PIN_TRIGGERED 
+                                : FAKE_PROBE_PIN_NOT_TRIGGERED;
+    if(_fake_probe_pin_state == FAKE_PROBE_PIN_TRIGGERED
+        && prev_fake_pin_state != FAKE_PROBE_PIN_TRIGGERED
+    ) {
+            SERIAL_ECHOLN("CS1237: Triggered. Value: ", value, " abs diff: ", abs_diff, " Sign: ", sign, " zero: ", _zero_val);
+    }
+}
+
+
+void CS1237::clear_trigger_state() {
+    _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
 }
 
 /*********************************************************************************************************************
@@ -568,7 +584,7 @@ CS1237PollingEnabler::CS1237PollingEnabler(CS1237* cs1237) : _cs1237(cs1237) {
         SERIAL_ECHOLNPGM("Error: CS1237PollingEnabler initialized with null CS1237 pointer");
         return;
     }
-    if(_cs1237->_reasons_for_polling > 4) {
+    if(_cs1237->_reasons_for_polling >= MAX_SIMULTANEOUS_POLLING_REASONS) {
         // We shouldn't be here, unless there is a bug.
         SERIAL_ECHOLNPGM("Error: CS1237PollingEnabler reasons_for_polling is high");
         _cs1237 = nullptr; // don't decrement _reasons_for_polling in destructor
@@ -578,8 +594,23 @@ CS1237PollingEnabler::CS1237PollingEnabler(CS1237* cs1237) : _cs1237(cs1237) {
 }
 
 CS1237PollingEnabler::~CS1237PollingEnabler() {
-    if(_cs1237) {
-        _cs1237->_reasons_for_polling--;
+    if(!_cs1237) {
+        return;
+    }
+
+    if( _cs1237->_reasons_for_polling >= MAX_SIMULTANEOUS_POLLING_REASONS + 1
+        || _cs1237->_reasons_for_polling == 0) 
+    {
+        // We shouldn't be here, unless there is a bug.
+        if(_cs1237->_reasons_for_polling == 0) {
+            SERIAL_ECHOLNPGM("Error: ~CS1237PollingEnabler() reasons_for_polling is zero before decrement");
+            return;
+        }
+        SERIAL_ECHOLNPGM("Error: ~CS1237PollingEnabler() reasons_for_polling is high");
+    }
+
+    if(--_cs1237->_reasons_for_polling == 0) {
+        _cs1237->clear_trigger_state();
     }
 }
 

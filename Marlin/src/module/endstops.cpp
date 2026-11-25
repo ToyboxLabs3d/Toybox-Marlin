@@ -68,7 +68,7 @@
 #define DEBUG_OUT ALL(USE_SENSORLESS, DEBUG_LEVELING_FEATURE)
 #include "../core/debug_out.h"
 
-#ifdef ENV_ALPHA4
+#ifdef Z_PROBE_CS1237
 #include "../HAL/HC32/cs1237.h"
 #endif
 Endstops endstops;
@@ -521,7 +521,7 @@ void __O2 Endstops::report_states() {
     print_es_state(probe_switch_activated(), F(STR_PROBE_EN));
   #endif
   #if USE_Z_MIN_PROBE
-    #if Z_PROBE_CS1237
+    #ifdef Z_PROBE_CS1237
       {
         // Toybox Alex: previouslly this didn't work. Trying to fix it
         cs1237.check_trigger_state();
@@ -566,9 +566,6 @@ void Endstops::update() {
   #define _ES_PIN(A,M) A##_##M##_PIN
   #define _ES_HIT(A,M) A##_##M##_ENDSTOP_HIT_STATE
   #define UPDATE_LIVE_STATE(AXIS, MINMAX) SET_BIT_TO(live_state, ES_ENUM(AXIS, MINMAX), (READ_ENDSTOP(_ES_PIN(AXIS, MINMAX)) == _ES_HIT(AXIS, MINMAX)))
-  #ifdef ENV_ALPHA4
-  #define UPDATE_LIVE_STATE_CS1237(AXIS, MINMAX) SET_BIT_TO(live_state, ES_ENUM(AXIS, MINMAX), (cs1237.get_fake_probe_pin_state() == _ES_HIT(AXIS, MINMAX)))
-  #endif
   #define COPY_LIVE_STATE(SRC_BIT, DST_BIT) SET_BIT_TO(live_state, DST_BIT, TEST(live_state, SRC_BIT))
 
   #if ENABLED(G38_PROBE_TARGET)
@@ -684,11 +681,7 @@ void Endstops::update() {
     // When closing the gap check the enabled probe
     if (probe_switch_activated())
     {
-      #if Z_PROBE_CS1237
-        UPDATE_LIVE_STATE_CS1237(Z, TERN(USE_Z_MIN_PROBE, MIN_PROBE, MIN)); 
-      #else
         UPDATE_LIVE_STATE(Z, TERN(USE_Z_MIN_PROBE, MIN_PROBE, MIN));
-      #endif
     }
   
   #endif

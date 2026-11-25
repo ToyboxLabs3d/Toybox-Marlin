@@ -26,6 +26,7 @@
 // 
 
 #include "env_validate.h"
+#include "../../feature/toybox/dummy_pins.h"
 
 #if HAS_MULTI_HOTEND || E_STEPPERS > 1
   #error "esp32_hc_v2.4 only supports one hotend and E-stepper"
@@ -85,12 +86,13 @@
 #define Y_STOP_PIN                          PC0
 #define Z_STOP_PIN                          PC12   
 
-#ifndef Z_MIN_PROBE_PIN
-  #define Z_MIN_PROBE_PIN                   -1 
+#ifndef Z_PROBE_CS1237
+#error "Z_PROBE_CS1237 supposed to be used for this board"
 #endif
+#define Z_MIN_PROBE_PIN                     TB_FAKE_PROBE_PIN
 
-#define Z_PROBE_CS1237                      1                     // Use CS1237 for Z probe
 #define CS1237_THRESHOLD                    40                  // CS1237 trigger threshold in μV 
+
 //
 // Filament Runout Sensor
 //
