@@ -32,6 +32,7 @@
 
 #ifdef ENV_ALPHA4
 #include "../../module/endstops.h"
+#include "../../module/planner.h"
 #endif
 
 #if HAS_PTC
@@ -73,9 +74,16 @@ void GcodeSuite::G30() {
     CS1237PollingEnabler polling_enabler(&cs1237);
     cs1237.set_zero();
     // =======================================
+    // don't do this state modifying stuff unless we've seen the H flag, permitting it
+    const bool homing_hack = parser.seenval('H') ? parser.boolval('H') : parser.seen('H');
+#else
+    constexpr bool homing_hack = false;
 #endif
     // Disable leveling so the planner won't mess with us
+#if HAS_LEVELING
+    const bool leveling_was_enabled = planner.leveling_active;
     TERN_(HAS_LEVELING, set_bed_leveling_enabled(false));
+#endif
 
     // Disable feedrate scaling so movement speeds are correct
     remember_feedrate_scaling_off();
@@ -99,23 +107,65 @@ void GcodeSuite::G30() {
       measured_z = NAN;
     } else {
       // 2. 临时关闭软限位，让 Z 轴可以移动到触发点（往往在 Z=0 以下）(Temporarily disable soft endstops so Z can move to the trigger point, often below Z=0)
-      TemporaryGlobalEndstopsState unlock(false);
+      // Toybox Alex: Do we even need this? It doesn't seem like it does anything
+      TemporaryGlobalEndstopsState unlock(false);   
 
       // 3. 计算目标 Z 坐标（与原生 run_z_probe 一致）(Compute target Z coordinate, consistent with native run_z_probe)
       float zoffs = -probe.offset.z;
       #if HAS_HOTEND_OFFSET
         zoffs += hotend_offset[active_extruder].z;
       #endif
-      const float targetZ = zoffs + Z_PROBE_LOW_POINT;
+      const float targetZ = zoffs + Z_PROBE_LOW_POINT; // FIXME(Toybox Alex): Make Z_PROBE_LOW_POINT lower
 
       // 4. 执行单次慢速下探 (Perform a single slow probe move downward)
       do_blocking_move_to_z(targetZ, MMM_TO_MMS(Z_PROBE_FEEDRATE_SLOW));
 
-      // 5. 根据触发状态计算实际高度 (Compute actual height based on trigger state)
-      measured_z = PROBE_TRIGGERED() ? current_position.z + probe.offset.z : NAN;
-
+      // 5. 根据触发状态计算实际高度 (Compute actual height based on trigger state) -- measured_z is an absolute z position
+      const xyze_pos_t real_pos = get_current_position_from_steppers();
+      // SERIAL_ECHOPGM("G30 Real position: ");
+      // SERIAL_ECHOPGM("X:", real_pos.x); 
+      // SERIAL_ECHOPGM(" Y:", real_pos.y); 
+      // SERIAL_ECHOPGM(" Z:", real_pos.z);
+      // SERIAL_ECHOPGM(" E:", real_pos.e);
+      // SERIAL_ECHOLNPGM("");
+      // SERIAL_ECHOPGM("G30 current position: ");
+      // SERIAL_ECHOPGM("X:", current_position.x); 
+      // SERIAL_ECHOPGM(" Y:", current_position.y); 
+      // SERIAL_ECHOPGM(" Z:", current_position.z);
+      // SERIAL_ECHOPGM(" E:", current_position.e);
+      // SERIAL_ECHOLNPGM("");
+      
+      measured_z = PROBE_TRIGGERED() ? real_pos.z + probe.offset.z : NAN;
+      if(homing_hack && !isnan(measured_z)){
+        // #define FAKE_TEST_Z_OFFSET
+        #ifdef FAKE_TEST_Z_OFFSET
+        #warning "Including test code"
+        constexpr float z_offset = -4.25;
+        #else
+        constexpr float z_offset = 0.0;
+        #endif
+        current_position.z = -probe.offset.z + z_offset;
+        sync_plan_position();
+      }
     }
-    #else
+    const bool stow_error = probe.stow();
+    if (stow_error) {
+      SERIAL_ECHOLNPGM("Error: Probe stow failed");
+      measured_z = NAN;
+    }
+    // Clear endstop flags
+    endstops.hit_on_purpose();
+
+    if(!homing_hack){
+      // Get Z where the steppers were interrupted
+      set_current_from_steppers_for_axis(Z_AXIS);
+      // Tell the planner where we actually are
+      sync_plan_position();
+    }
+    if(isnan(measured_z)){
+      set_axis_unhomed(Z_AXIS);
+    }
+    #else // ENV_ALPHA4 not defined -- normal G30 impl
     const float measured_z = probe.probe_at_point(probepos, raise_after);
     #endif
 
@@ -136,6 +186,9 @@ void GcodeSuite::G30() {
 
     // Restore feedrate scaling
     restore_feedrate_and_scaling();
+    #if HAS_LEVELING
+    set_bed_leveling_enabled(leveling_was_enabled && !homing_hack);
+    #endif
 
     // Move the nozzle to the position of the probe
     do_blocking_move_to(probepos);

@@ -1032,6 +1032,14 @@ void get_cartesian_from_steppers() {
   #endif
 }
 
+xyze_pos_t get_current_position_from_steppers() {
+  get_cartesian_from_steppers();
+  xyze_pos_t pos = cartes;
+  TERN_(HAS_EXTRUDERS, pos.e = planner.get_axis_position_mm(E_AXIS));
+  TERN_(HAS_POSITION_MODIFIERS, planner.unapply_modifiers(pos, true));
+  return pos;
+}
+
 /**
  * Set the current_position for an axis based on
  * the stepper positions, removing any leveling that

@@ -327,6 +327,7 @@ float get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXES, bool 
 
 void get_cartesian_from_steppers();
 void set_current_from_steppers_for_axis(const AxisEnum axis);
+xyze_pos_t get_current_position_from_steppers();
 
 void quickstop_stepper();
 
