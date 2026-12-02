@@ -694,7 +694,7 @@ G29_TYPE GcodeSuite::G29() {
       for (PR_OUTER_VAR = 0; PR_OUTER_VAR < PR_OUTER_SIZE && !isnan(abl.measured_z); PR_OUTER_VAR++) {
 
         #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(moves_should_stop()){
           break;
         }
         #endif
@@ -721,7 +721,7 @@ G29_TYPE GcodeSuite::G29() {
         // Inner loop is X with PROBE_Y_FIRST disabled
         for (PR_INNER_VAR = inStart; PR_INNER_VAR != inStop; pt_index++, PR_INNER_VAR += inInc) {
           #if ENABLED(TOYBOX_FAST_CMDS)
-            if(stop_running_move){
+            if(moves_should_stop()){
               set_bed_leveling_enabled(abl.reenable);
               break;
             }
@@ -892,7 +892,7 @@ G29_TYPE GcodeSuite::G29() {
   // Calculate leveling, print reports, correct the position
   if (!isnan(abl.measured_z) 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      && !stop_running_move
+      && !moves_should_stop()
     #endif
 ) {
     #if ENABLED(AUTO_BED_LEVELING_BILINEAR)

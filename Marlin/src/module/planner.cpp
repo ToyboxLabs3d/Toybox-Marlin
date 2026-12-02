@@ -1823,7 +1823,7 @@ bool Planner::_buffer_steps(const xyze_long_t &target
   // where cleaning_buffer_counter can be changed
   if (cleaning_buffer_counter 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      || stop_running_move
+      || moves_should_stop()
     #endif
   ) {
     return false;
@@ -2958,7 +2958,7 @@ bool Planner::buffer_segment(const abce_pos_t &abce
   // If we are cleaning, do not accept queuing of movements
   if (cleaning_buffer_counter 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      || stop_running_move
+      || moves_should_stop()
     #endif
   ) {
     return false;
@@ -3086,7 +3086,7 @@ bool Planner::buffer_line(const xyze_pos_t &cart, const_feedRate_t fr_mm_s
   , const PlannerHints &hints/*=PlannerHints()*/
 ) {
   #if ENABLED(TOYBOX_FAST_CMDS)
-    if(stop_running_move) {
+    if(moves_should_stop()) {
       return false;
     }
   #endif

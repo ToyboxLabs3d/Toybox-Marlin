@@ -371,7 +371,7 @@ void plan_arc(
       const float arc_mm_remaining = flat_mm - segment_mm * i;
       hints.safe_exit_speed_sqr = _MIN(limiting_speed_sqr, 2 * limiting_accel * arc_mm_remaining);
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(moves_should_stop()){
           break;
         }
       #endif
@@ -394,7 +394,7 @@ void plan_arc(
   hints.curve_radius = 0;
   hints.safe_exit_speed_sqr = 0.0f;
   #if ENABLED(TOYBOX_FAST_CMDS)
-    if(stop_running_move){
+    if(moves_should_stop()){
       resync_position_from_steppers();  // partial arc already ran; adopt true position instead of the arc start
       return;
     }
@@ -451,7 +451,7 @@ void GcodeSuite::G2_G3(const bool clockwise) {
     const bool is_emove = echange != 0.0f;
 
     // Skip retract/hop state mutation during a fast-cancel (the arc won't run).
-    if(is_emove && !TERN0(TOYBOX_FAST_CMDS, stop_running_move)){
+    if(is_emove && !TERN0(TOYBOX_FAST_CMDS, moves_should_stop())){
       if(is_retract && fwretract.in_advanced_autoretract_mode() && WITHIN(ABS(echange), MIN_AUTORETRACT, MAX_AUTORETRACT)){
         fwretract.clamp_move();
       } else {

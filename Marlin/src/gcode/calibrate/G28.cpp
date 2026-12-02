@@ -148,7 +148,7 @@ inline void home_z_safely() {
     do_blocking_move_to_xy(destination);
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-    if (stop_running_move) {
+    if (moves_should_stop()) {
       SERIAL_ECHOLNPGM("stop running move detected, aborting Z safe homing");
       return;
     }
@@ -223,7 +223,7 @@ void GcodeSuite::G28() {
     log_machine_info();
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("stop running move detected, aborting G28");
     return;
   }
@@ -288,7 +288,7 @@ void GcodeSuite::G28() {
   reset_stepper_timeout();
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("stop running move detected, aborting G28 after sync");
     set_axis_unhomed(Z_AXIS);
     set_axis_unhomed(X_AXIS);
@@ -441,7 +441,7 @@ void GcodeSuite::G28() {
       homeaxis(Z_AXIS);
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-    if (stop_running_move) {
+    if (moves_should_stop()) {
       SERIAL_ECHOLNPGM("aborting G28");
       goto cleanup;
     }
@@ -455,7 +455,7 @@ void GcodeSuite::G28() {
   }
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("aborting G28");
     goto cleanup;
   }
@@ -465,7 +465,7 @@ void GcodeSuite::G28() {
   TERN_(QUICK_HOME, if (doX && doY) quick_home_xy());
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("aborting G28");
     goto cleanup;
   }
@@ -507,7 +507,7 @@ void GcodeSuite::G28() {
 #endif // HAS_X_AXIS
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("aborting G28");
     goto cleanup;
   }
@@ -534,10 +534,10 @@ void GcodeSuite::G28() {
   TERN_(IMPROVE_HOMING_RELIABILITY, end_slow_homing(saved_motion_state));
 #if ENABLED(TOYBOX_FAST_CMDS)
 #if ENABLED(IMPROVE_HOMING_RELIABILITY)
-#error "IMPROVE_HOMING_RELIABILITY won't work with G28 stop_running_move aborts"
+#error "IMPROVE_HOMING_RELIABILITY won't work with G28 moves_should_stop() aborts"
 #endif
 
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("aborting G28");
     goto cleanup;
   }
@@ -565,7 +565,7 @@ if (doZ) {
   }
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("stop running move detected, aborting homing");
     goto cleanup;
   }
@@ -589,7 +589,7 @@ if (doZ) {
 #endif
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-if (stop_running_move) {
+if (moves_should_stop()) {
   SERIAL_ECHOLNPGM("stop running move detected, aborting homing");
   goto cleanup;
 }
@@ -704,7 +704,7 @@ cleanup:
 
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-  if (stop_running_move) {
+  if (moves_should_stop()) {
     set_axis_unhomed(Z_AXIS);
     set_axis_unhomed(X_AXIS);
     set_axis_unhomed(Y_AXIS);

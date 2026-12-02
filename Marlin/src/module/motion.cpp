@@ -1238,7 +1238,7 @@ void do_blocking_move_to(NUM_AXIS_ARGS_(const_float_t) const_feedRate_t fr_mm_s/
 
   #if ENABLED(TOYBOX_FAST_CMDS)
     // A fast-cancel drops queued moves silently, so adopt the real stepper position instead of the unreached target.
-    if (stop_running_move) resync_position_from_steppers();
+    if (moves_should_stop()) resync_position_from_steppers();
   #endif
 }
 
@@ -2178,7 +2178,7 @@ void prepare_line_to_destination() {
       }
     }
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -2470,7 +2470,7 @@ void prepare_line_to_destination() {
     const bool is_home_dir = (axis_home_dir > 0) == (distance > 0);
 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -2515,7 +2515,7 @@ void prepare_line_to_destination() {
 
       #if ENABLED(TOYBOX_FAST_CMDS)
         // Bail before zeroing the planner position so planner/current/physical stay consistent on cancel.
-        if(stop_running_move){
+        if(moves_should_stop()){
           return;
         }
       #endif
@@ -2531,7 +2531,7 @@ void prepare_line_to_destination() {
       planner.buffer_segment(target OPTARG(HAS_DIST_MM_ARG, cart_dist_mm), home_fr_mm_s, active_extruder);
     #endif
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -3076,7 +3076,7 @@ void prepare_line_to_destination() {
     #else // CARTESIAN / CORE / MARKFORGED_XY / MARKFORGED_YX
 
       #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move)
+      if(moves_should_stop())
         set_axis_never_homed(axis);   // interrupted home: force a re-home instead of trusting a partial position
       else
       #endif

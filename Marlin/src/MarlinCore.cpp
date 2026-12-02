@@ -284,8 +284,24 @@ PGMSTR(M112_KILL_STR, "M112 Shutdown");
 MarlinState marlin_state = MarlinState::MF_INITIALIZING;
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-bool stop_running_move = false;
-static bool was_stopping_running_move = false;
+static bool was_stopping_moves = false;
+static MoveStopReason move_stop_reason = MoveStopReason::None;
+
+void set_move_stop_reason(MoveStopReason reason) {
+  if(move_stop_reason != MoveStopReason::None && reason != MoveStopReason::None){
+    SERIAL_ECHOLNPGM("Error: Move stop reason already set. New: ", static_cast<uint8_t>(reason), " Old: ", static_cast<uint8_t>(move_stop_reason));
+  }
+  SERIAL_ECHOLNPGM("Setting move stop reason to: ", static_cast<uint8_t>(reason));
+  move_stop_reason = reason;
+}
+
+MoveStopReason get_move_stop_reason() {
+  return move_stop_reason;
+}
+
+bool moves_should_stop() {
+  return move_stop_reason != MoveStopReason::None;
+}
 #endif
 // For M109 and M190, this flag may be cleared (by M108) to exit the wait loop
 bool wait_for_heatup = false;
@@ -1773,11 +1789,30 @@ void loop() {
     endstops.event_handler();
 
     #if ENABLED(TOYBOX_FAST_CMDS)
-    // leave stop_running_move set for at least one full loop after being set
-    if(was_stopping_running_move){
-      stop_running_move = false;
+    // leave move stop reason set for at least one full loop
+    if(was_stopping_moves){
+      SERIAL_ECHOLNPGM("Handling was_stopping_moves");
+      switch (get_move_stop_reason()) {
+        case MoveStopReason::None: 
+          SERIAL_ECHOLN("Error: was_stopping_moves with no MoveStopReason");
+          break;
+        case MoveStopReason::FastCancel:
+          SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
+          break;
+        case MoveStopReason::FastPause:
+          SERIAL_ECHOLNPGM("synced-after-stop"); // tell ESP32 it's okay to start sending commands again
+          break;
+        default: 
+          SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
+          break;
+        
+      }
+      set_move_stop_reason(MoveStopReason::None);
+      was_stopping_moves = false;
     }
-    was_stopping_running_move = stop_running_move;
+    if(moves_should_stop()){
+      was_stopping_moves = moves_should_stop();
+    }
     #endif
 
     TERN_(HAS_TFT_LVGL_UI, printer_state_polling());

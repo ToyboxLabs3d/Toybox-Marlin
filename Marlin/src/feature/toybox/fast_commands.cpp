@@ -37,17 +37,14 @@ void clear_queue_and_serial(){
 void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
 
-    stop_running_move = true;
+    set_move_stop_reason(MoveStopReason::FastCancel);
     planner.decelerate_and_flush();  
     clear_queue_and_serial();
     planner.synchronize();
     planner.clear_cleared_lines();
     resync_position_from_steppers();   // current_position was planned ahead of the flushed buffer; adopt the true stop
-
+    
     thermalManager.disable_all_heaters();
-
-    // FIXME: move to MarlinCore where it sets stop_running_move = false.
-    SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
 }
 
 /**
@@ -62,12 +59,12 @@ void fast_cancel(){
  * the message "synced-after-stop"
  */
 void fast_pause(){
+    set_move_stop_reason(MoveStopReason::FastPause);
     SERIAL_ECHOLNPGM(">> Fast Pause");
-    planner.need_to_clear = true;
-    clear_queue_and_serial();
+    planner.need_to_clear = true; // seems prob broken. prob need something like decelerate_and_flush()
+    clear_queue_and_serial(); 
     planner.synchronize();
     planner.process_cleared_lines();
-    SERIAL_ECHO_MSG("synced-after-stop");
 }
 
 
@@ -89,6 +86,5 @@ void on_filament_runout(){
     planner.synchronize();
     planner.process_cleared_lines();
     // SERIAL_ECHO_MSG("synchronized planner after runout event");
-    SERIAL_ECHO_MSG("synced-after-stop");
 }
 #endif // HAS_FILAMENT_SENSOR

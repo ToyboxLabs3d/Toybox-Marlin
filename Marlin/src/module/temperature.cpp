@@ -4700,7 +4700,7 @@ void Temperature::isr() {
     void Temperature::softWaitForTemp(celsius_t target_temp, uint8_t target_extruder)
     {
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(moves_should_stop()){
           return;
         }
       #endif
@@ -4729,7 +4729,7 @@ void Temperature::isr() {
           SERIAL_EOL();
         }
         #if ENABLED(TOYBOX_FAST_CMDS)
-          if(stop_running_move){
+          if(moves_should_stop()){
             return;
           }
         #endif
@@ -4740,7 +4740,7 @@ void Temperature::isr() {
       // The point of this is to keep the nozzle at a safe temperature for z-probing.
       if(setNewTarget  
         #if ENABLED(TOYBOX_FAST_CMDS)
-          && !stop_running_move
+          && !moves_should_stop()
         #endif
       ){
         thermalManager.setTargetHotend(old_target, target_extruder);

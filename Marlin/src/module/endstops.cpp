@@ -289,7 +289,7 @@ void Endstops::not_homing() {
       hit_on_purpose();
     else {
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move) {
+        if(moves_should_stop()) {
           return;
         }
       #endif

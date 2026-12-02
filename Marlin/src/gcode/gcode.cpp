@@ -249,7 +249,14 @@ void GcodeSuite::get_destination_from_command() {
  */
 void GcodeSuite::dwell(millis_t time) {
   time += millis();
-  while (PENDING(millis(), time)) idle();
+  while (PENDING(millis(), time)){
+    #ifdef TOYBOX_FAST_CMDS
+      if(moves_should_stop()){
+        return;
+      }
+    #endif
+    idle();
+  }
 }
 
 /**
@@ -1198,7 +1205,7 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
     // Toybox Alex: If we're in the middle of a fast cancel, then we just cleared the queue.
     // This means the current command is no longer valid. If we try to send an "ok" it will
     // just be the wrong line number.
-    && !stop_running_move
+    && !moves_should_stop()
   #endif
   ) {
     queue.ok_to_send();
