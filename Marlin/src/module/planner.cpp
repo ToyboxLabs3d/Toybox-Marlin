@@ -738,7 +738,7 @@ void Planner::init() {
 
 #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
 void Planner::process_cleared_lines() {
-  long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
+  const long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
   if(line != NO_LINE_NUMBER){ 
     SERIAL_ECHO_MSG("first_line_cleared: ", line);
   } 
