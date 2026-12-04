@@ -265,9 +265,9 @@ void GcodeSuite::G28() {
         return;
       }
     } else {
-      bool home_x = parser.seen_test('X') && axis_should_home(X_AXIS);
-      bool home_y = parser.seen_test('Y') && axis_should_home(Y_AXIS);
-      bool home_z = parser.seen_test('Z') && axis_should_home(Z_AXIS);
+      const bool home_x = parser.seen_test('X') && axis_should_home(X_AXIS);
+      const bool home_y = parser.seen_test('Y') && axis_should_home(Y_AXIS);
+      const bool home_z = parser.seen_test('Z') && axis_should_home(Z_AXIS);
       if (!home_x && !home_y && !home_z) {
         return;
       }
