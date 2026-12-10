@@ -1,10 +1,10 @@
 #include "../gcode.h"
 
-#if defined(ENV_ALPHA3) 
+#if defined(ENV_ALPHA3)
     #define BUILD_NUMBER 10
     #define VERSION_STRING "1.0.1"
 #elif defined(ENV_ALPHA4)
-    #define BUILD_NUMBER 216
+    #define BUILD_NUMBER 217
     #define VERSION_STRING "1.0.0"
 #elif defined(ENV_CHARLIE)
     #define BUILD_NUMBER 101
