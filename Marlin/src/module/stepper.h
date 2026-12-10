@@ -638,9 +638,9 @@ class Stepper {
 
       #if HAS_Z_AXIS
         if (axis == Z_AXIS && !z_min_trusted) {
+          // set z_min_trusted but rely on current_position.z being set
+          //earlier, since by now it's already been read and it's too late.
           z_min_trusted = true;
-          current_position.z = Z_MIN_POS;
-          sync_plan_position();
         }
       #endif
     }
@@ -649,7 +649,9 @@ class Stepper {
       #if HAS_Z_AXIS
         if (TERN0(Z_CAN_FALL_DOWN, axis == Z_AXIS)) {
           z_min_trusted = false;
-          current_position.z = 0;
+          // set z to Z_MIN_POS here since enable may be called after reading of current_position.z
+          current_position.z = Z_MIN_POS;
+          sync_plan_position();
         }
       #endif
       // TODO: DELTA should have "Z" state affect all (ABC) motors and treat "XY" on/off as meaningless

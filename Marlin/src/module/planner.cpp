@@ -251,7 +251,7 @@ float Planner::previous_nominal_speed;
 #endif
 
 #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
-std::atomic<bool> Planner::need_to_clear = false; 
+std::atomic<bool> Planner::need_to_clear = false;
 
 std::atomic<long> Planner::_first_line_cleared = NO_LINE_NUMBER;
 long Planner::_last_line_number_processed = NO_LINE_NUMBER;
@@ -739,13 +739,23 @@ void Planner::init() {
 #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
 void Planner::process_cleared_lines() {
   const long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
-  if(line != NO_LINE_NUMBER){ 
+  if(line != NO_LINE_NUMBER){
     SERIAL_ECHO_MSG("first_line_cleared: ", line);
-  } 
+  }
 }
 // Reset the cleared-line marker without reporting it (fast-cancel doesn't resume).
 void Planner::clear_cleared_lines() {
   _first_line_cleared = NO_LINE_NUMBER;
+}
+#endif
+
+#if ENABLED(TOYBOX_FAST_CMDS)
+std::atomic<bool> Planner::isr_cleared_nonmove_recalc = false;
+
+void Planner::report_isr_errors() {
+  if (isr_cleared_nonmove_recalc.exchange(false)) {
+    SERIAL_ERROR_MSG("fast-cmd: recalc-flag-on-non-move-block-isr");
+  }
 }
 #endif
 
@@ -789,7 +799,22 @@ block_t* Planner::get_current_block() {
       _last_line_number_processed = block->line_number;
   #endif
     // No trapezoid calculated? Don't execute yet.
-    if (block->flag.recalculate) return nullptr;
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      if (block->flag.recalculate) {
+        if (block->is_move()) {
+          return nullptr;
+        }
+        // Should be unreachable: nothing is supposed to flag a non-move block. It has no
+        // trapezoid to wait for, and refusing it here would stall the ISR forever (the planner
+        // never clears the flag on a non-move block). Clear it, run it, and have idle() report the error.
+        block->flag.recalculate = false;
+        isr_cleared_nonmove_recalc = true;
+      }
+    #else
+      if (block->flag.recalculate) {
+        return nullptr;
+      }
+    #endif
 
     // We can't be sure how long an active block will take, so don't count it.
     TERN_(HAS_WIRED_LCD, block_buffer_runtime_us -= block->segment_time_us);
@@ -1182,6 +1207,14 @@ void Planner::recalculate_trapezoids(const_float_t safe_exit_speed_sqr) {
 
       block = next;
     }
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      else if (next->flag.recalculate) {
+        // Should be unreachable: nothing is supposed to flag a non-move block. Left set,
+        // get_current_block() would refuse it and the buffer would never drain.
+        next->flag.recalculate = false;
+        SERIAL_ERROR_MSG("fast-cmd: recalc-flag-on-non-move-block-planner");
+      }
+    #endif
 
     block_index = next_block_index(block_index);
   }
@@ -1650,8 +1683,18 @@ void Planner::decelerate_and_flush() {
   if (movesplanned()) {
     first_nonbusy = block_buffer_nonbusy;                   // the busy tail can't be re-planned, so start here
     if (first_nonbusy != block_buffer_head) {
-      // Speed^2 the busy block hands off; bleed this down to zero over the kept blocks.
-      float remaining_speed_sqr = block_buffer[first_nonbusy].entry_speed_sqr;
+      // Speed^2 the machine is carrying into the kept range. A sync block doesn't move and
+      // its entry_speed_sqr is 0, so this has to come from the first kept MOVE, not simply
+      // the first kept block.
+      uint8_t first_move = first_nonbusy;
+      float remaining_speed_sqr = 0.0f;
+      for (uint8_t index = first_nonbusy; index != block_buffer_head; index = next_block_index(index)) {
+        if (block_buffer[index].is_move()) {
+          first_move = index;
+          remaining_speed_sqr = block_buffer[index].entry_speed_sqr;
+          break;
+        }
+      }
       last_kept = first_nonbusy;
 
       for (uint8_t index = first_nonbusy;;) {
@@ -1671,13 +1714,46 @@ void Planner::decelerate_and_flush() {
       }
 
       block_buffer_head = next_block_index(last_kept);       // drop everything after the kept tail
-      for (uint8_t index = first_nonbusy;; index = next_block_index(index)) {
-        block_buffer[index].flag.recalculate = true;
-        if (index == last_kept) {
+
+      // Plan the stop here, back to front, instead of trusting recalculate(0.0f) to do it.
+      // reverse_pass_kernel() only ever RAISES an entry speed and returns false for any block
+      // already at max_entry_speed_sqr, at which point reverse_pass() gives up entirely. So
+      // asking it for a zero exit lowers the last block at best; everything before it keeps its
+      // cruising speed and the stop is still abrupt.
+      //
+      // Rule applied to each move, walking backward: it may enter no faster than it can slow down
+      // over its own length and still arrive at the next move's (already limited) entry speed:
+      //   v_entry^2 <= v_exit^2 + 2 * a * d        with v_exit = 0 for the last kept move.
+      //
+      // The first kept move is exempt. The busy block's trapezoid already ends at that move's
+      // entry speed and a busy block can't be re-planned, so lowering it would only create a
+      // speed step at the junction. recalculate_trapezoids() enforces the same pin by reverting
+      // the block after a busy block to its min_entry_speed_sqr.
+      float exit_speed_sqr = 0.0f;
+      for (uint8_t index = last_kept;; index = prev_block_index(index)) {
+        block_t * const block = &block_buffer[index];
+        if (block->is_move()) {
+          if (index != first_move) {
+            const float max_entry_for_stop_sqr = exit_speed_sqr + 2.0f * block->acceleration * block->millimeters;
+            if (block->entry_speed_sqr > max_entry_for_stop_sqr) {
+              block->entry_speed_sqr = max_entry_for_stop_sqr;
+              // min_entry_speed_sqr is what recalculate_trapezoids() falls back to if it loses a
+              // race with the ISR. If it stays above the new entry, the old speed comes back.
+              NOMORE(block->min_entry_speed_sqr, max_entry_for_stop_sqr);
+            }
+            // With max == entry, reverse_pass_kernel() sees nothing to raise and leaves it alone.
+            block->max_entry_speed_sqr = block->entry_speed_sqr;
+          }
+          exit_speed_sqr = block->entry_speed_sqr;             // the move before this one must slow to this
+          block->flag.recalculate = true;                       // trapezoid must be rebuilt for the new junction speeds
+          do_recalculate = true;
+        }
+        // Non-move blocks are left alone: no trapezoid, and a recalculate flag on one is never
+        // cleared (see recalculate_trapezoids), which would stall the ISR.
+        if (index == first_nonbusy) {
           break;
         }
       }
-      do_recalculate = true;
     }
   }
 
@@ -1821,7 +1897,7 @@ bool Planner::_buffer_steps(const xyze_long_t &target
   // If we are cleaning, do not accept queuing of movements
   // This must be after get_next_free_block() because it calls idle()
   // where cleaning_buffer_counter can be changed
-  if (cleaning_buffer_counter 
+  if (cleaning_buffer_counter
     #if ENABLED(TOYBOX_FAST_CMDS)
       || moves_should_stop()
     #endif
@@ -1946,7 +2022,7 @@ bool Planner::_populate_block(
   #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
   block->line_number = parser.get_line_number();
   #endif
-  
+
   #if ANY(PREVENT_COLD_EXTRUSION, PREVENT_LENGTHY_EXTRUDE)
     if (dist.e) {
       #if ENABLED(PREVENT_COLD_EXTRUSION)
@@ -2956,7 +3032,7 @@ bool Planner::buffer_segment(const abce_pos_t &abce
 ) {
 
   // If we are cleaning, do not accept queuing of movements
-  if (cleaning_buffer_counter 
+  if (cleaning_buffer_counter
     #if ENABLED(TOYBOX_FAST_CMDS)
       || moves_should_stop()
     #endif

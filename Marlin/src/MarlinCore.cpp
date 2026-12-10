@@ -819,6 +819,7 @@ void idle(const bool no_stepper_sleep/*=false*/) {
 
   #if ENABLED(TOYBOX_FAST_CMDS)
     emergency_parser.handle_emergency_events(SERIAL_IMPL.emergency_state);
+    planner.report_isr_errors();
   #endif
 
 
@@ -1209,11 +1210,11 @@ void setup() {
   #if MB(ESP32_HC_V1_5) || MB(ESP32_HC_V2_4) || MB(ESP32_HC_V4_1)
   stc_port_init_t Tx_pstcPortInit = {
     .enPinMode = Pin_Mode_Out,
-    .enLatch = Disable,        
-    .enExInt = Disable,     
-    .enInvert = Disable,       
-    .enPullUp = Enable,  
-    .enPinDrv = Pin_Drv_H,          
+    .enLatch = Disable,
+    .enExInt = Disable,
+    .enInvert = Disable,
+    .enPullUp = Enable,
+    .enPinDrv = Pin_Drv_H,
     .enPinOType = Pin_OType_Cmos,
     .enPinSubFunc = Disable
   };
@@ -1432,6 +1433,11 @@ void setup() {
   #endif
 
   TERN_(HAS_HOME_OFFSET, current_position += home_offset); // Init current position based on home_offset
+
+  #if HAS_Z_AXIS && ENABLED(Z_CAN_FALL_DOWN)
+    // assume min z pos so we know the value is at least not more positive than the physical pos
+    current_position.z = Z_MIN_POS;
+  #endif
 
   sync_plan_position();               // Vital to init stepper/planner equivalent for current_position
 
@@ -1793,7 +1799,7 @@ void loop() {
     if(was_stopping_moves){
       SERIAL_ECHOLNPGM("Handling was_stopping_moves");
       switch (get_move_stop_reason()) {
-        case MoveStopReason::None: 
+        case MoveStopReason::None:
           SERIAL_ECHOLN("Error: was_stopping_moves with no MoveStopReason");
           break;
         case MoveStopReason::FastCancel:
@@ -1802,17 +1808,14 @@ void loop() {
         case MoveStopReason::FastPause:
           SERIAL_ECHOLNPGM("synced-after-stop"); // tell ESP32 it's okay to start sending commands again
           break;
-        default: 
+        default:
           SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
           break;
-        
       }
       set_move_stop_reason(MoveStopReason::None);
       was_stopping_moves = false;
     }
-    if(moves_should_stop()){
-      was_stopping_moves = moves_should_stop();
-    }
+    was_stopping_moves = moves_should_stop();
     #endif
 
     TERN_(HAS_TFT_LVGL_UI, printer_state_polling());

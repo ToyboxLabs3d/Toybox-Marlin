@@ -5,6 +5,7 @@
 #include "../../module/temperature.h"
 #include "../../module/planner.h"
 #include "../../module/motion.h"
+#include "../../module/stepper.h"
 
 #if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
 void clear_queue_and_serial(){
@@ -13,7 +14,7 @@ void clear_queue_and_serial(){
         for(auto i = 0; i < NUM_SERIAL; i++){
             while (SERIAL_IMPL.read(i) != -1) {
                 // Just ignore
-            }         
+            }
         }
         queue.clear(); // empty the queue
         queue.get_available_commands(); // refill the queue from serial
@@ -24,46 +25,93 @@ void clear_queue_and_serial(){
 #if ENABLED(TOYBOX_FAST_CMDS)
 
 /**
+ * planner.synchronize() with a stall guard.
+ *
+ * synchronize() spins until the block buffer is empty and trusts the stepper ISR to get it
+ * there. If the ISR stops taking blocks, the spin never ends and the machine is stuck
+ * mid-cancel with the host waiting on "fast-cancel-done". This version watches for progress
+ * and, if there is none, force-stops so the host gets an error and a recoverable machine.
+ */
+static void synchronize_or_force_stop() {
+  // A sync block at the tail is consumed within one ISR tick and the first-block delay is
+  // ~100 ms, so a tail that is neither busy nor advancing for a full second is stuck for good.
+  constexpr millis_t STALL_TIMEOUT_MS = 1000UL;
+
+  uint8_t last_tail = planner.block_buffer_tail;
+  millis_t last_progress_ms = millis();
+
+  while (planner.busy()) {
+    idle();
+
+    // Progress = the tail index moved, or the ISR currently owns the tail block (a long move
+    // legitimately sits at the same index for many seconds while it executes).
+    // busy() is also true while cleaning_buffer_counter runs down after a quick_stop with
+    // nothing queued; that resolves on its own and must not count as a stall.
+    const uint8_t tail = planner.block_buffer_tail;
+    const bool tail_busy = stepper.is_block_busy(&planner.block_buffer[tail]);
+    if (!planner.has_blocks_queued() || tail != last_tail || tail_busy) {
+      last_tail = tail;
+      last_progress_ms = millis();
+      continue;
+    }
+
+    if (ELAPSED(millis(), last_progress_ms + STALL_TIMEOUT_MS)) {
+      SERIAL_ERROR_MSG("fast-cmd: planner-stalled-force-stop");
+      // quick_stop() drops the buffer and halts the ISR with no deceleration ramp, so steps can
+      // be lost and the stepper counts can no longer be believed. Marking the axes untrusted
+      // forces a G28 before the host can move again, instead of printing from a wrong position.
+      planner.quick_stop();
+      set_all_untrusted();
+      // quick_stop() also makes the planner silently drop every new move for ~1 s
+      // (cleaning_buffer_counter). Wait that out so "fast-cancel-done" isn't sent while the
+      // host's first move after the error would be lost.
+      while (planner.cleaning_buffer_counter) {
+        idle();
+      }
+      break;
+    }
+  }
+}
+
+/**
  * INCOMPLETE
- * 
- * Finish the current *block* then decelerate as fast as possible. Position continues to 
- * be known, but we may be stopping mid-command. 
- * 
- * Clear all previously queued commands. 
- * 
- * If we're here, the ESP32 shouldn't be sending any further commands until it receives 
+ *
+ * Finish the current *block* then decelerate as fast as possible. Position continues to
+ * be known, but we may be stopping mid-command.
+ *
+ * Clear all previously queued commands.
+ *
+ * If we're here, the ESP32 shouldn't be sending any further commands until it receives
  * the message "fast-cancel-done"
  */
 void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
-
     set_move_stop_reason(MoveStopReason::FastCancel);
-    planner.decelerate_and_flush();  
+    planner.decelerate_and_flush();
     clear_queue_and_serial();
-    planner.synchronize();
+    synchronize_or_force_stop();
     planner.clear_cleared_lines();
     resync_position_from_steppers();   // current_position was planned ahead of the flushed buffer; adopt the true stop
-    
     thermalManager.disable_all_heaters();
 }
 
 /**
  * NOT WORKING
- * 
- * Finish the current *line* then decelerate as fast as possible. Position continues to 
- * be known, and the last completed line will be reported to the ESP32. 
- * 
- * Clear all previously queued commands. 
- * 
- * If we're here, the ESP32 shouldn't be sending any further commands until it receives 
+ *
+ * Finish the current *line* then decelerate as fast as possible. Position continues to
+ * be known, and the last completed line will be reported to the ESP32.
+ *
+ * Clear all previously queued commands.
+ *
+ * If we're here, the ESP32 shouldn't be sending any further commands until it receives
  * the message "synced-after-stop"
  */
 void fast_pause(){
     set_move_stop_reason(MoveStopReason::FastPause);
     SERIAL_ECHOLNPGM(">> Fast Pause");
     planner.need_to_clear = true; // seems prob broken. prob need something like decelerate_and_flush()
-    clear_queue_and_serial(); 
-    planner.synchronize();
+    clear_queue_and_serial();
+    synchronize_or_force_stop();
     planner.process_cleared_lines();
 }
 

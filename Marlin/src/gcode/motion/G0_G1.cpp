@@ -47,12 +47,12 @@ extern xyze_pos_t destination;
 
 /**
  * G0, G1: Coordinated movement of X Y Z E axes
- * 
+ *
  * Toybox Alex: Additional params:
  * L min desired X move amount (a minimum delta in a direction dictated by the sign. overrides normal X move calculation)
  * M min desired Y move amount (a minimum delta in a direction dictated by the sign. overrides normal Y move calculation)
  * N min desired Z move amount (a minimum delta in a direction dictated by the sign. overrides normal Z move calculation)
- 
+
  * P min desired X abs position (overrides normal X move calculation if necessary)
  * Q min desired Y abs position (overrides normal Y move calculation if necessary)
  * R min desired Z abs position (overrides normal Z move calculation if necessary)
@@ -64,7 +64,7 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     // A fast-cancel is in progress; return before mutating any retract/hop state for a move we won't run.
     if(moves_should_stop()){
       return;
-    } 
+    }
   #endif
 
   TERN_(FULL_REPORT_TO_HOST_FEATURE, set_and_report_grblstate(M_RUNNING));
@@ -111,13 +111,13 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
 
         if ( WITHIN(ABS(echange), MIN_AUTORETRACT, MAX_AUTORETRACT)) {
           // E-only move, handled by (advanced) autoretract.
-          
+
           #ifdef TBOX_ADV_AUTORETRACT
           if(fwretract.in_advanced_autoretract_mode()){
             SERIAL_ECHOLNPGM("G0_G1() e_only move. clamping");
             fwretract.clamp_move();
             need_to_track = false;
-          } else 
+          } else
           #endif
           {
             current_position.e = destination.e;       // Hide a G1-based retract/recover from calculations
@@ -128,17 +128,17 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
           }
 
 
-        } 
-      } 
+        }
+      }
       #ifdef TBOX_ADV_AUTORETRACT
       else if (fwretract.in_advanced_autoretract_mode() && is_emove && is_retract && WITHIN(ABS(echange), MIN_AUTORETRACT, MAX_AUTORETRACT)){
         // SERIAL_ECHOLNPGM("G0_G1() e_move but not e_only_move retract move. clamping");
         fwretract.clamp_move();
         need_to_track = false;
-      } 
+      }
       #endif
     }
-    
+
     #ifdef TBOX_ADV_AUTORETRACT
       if(need_to_track){
         fwretract.track_change(echange);
@@ -158,7 +158,7 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     const bool seen_min_delta_pos = parser.seenval(min_move_flags[i]);
     const bool seen_min_abs_pos = parser.seenval(min_pos_flags[i]);
     if(!seen_min_delta_pos && !seen_min_abs_pos && !parser.seen(axes[i])) {
-      continue; 
+      continue;
     }
     if(seen_min_delta_pos + seen_min_abs_pos > 1) {
       SERIAL_ECHOLNPGM("Error: G0/G1 min move and min pos cannot be used together. Axis: ", C(axes[i]));
@@ -169,22 +169,16 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
       const float min_move = parser.linearval(min_move_flags[i]); // min move value ie: L, M, or N (relative)
 
       // destination previously intted according to X/Y/Z values and current abs/rel positioning mode
-      if ((min_move > 0.0f && (destination[i] - current_position[i]) < min_move) 
+      if ((min_move > 0.0f && (destination[i] - current_position[i]) < min_move)
           || (min_move < 0.0f && (destination[i] - current_position[i]) > min_move)) {
         destination[i] = current_position[i] + min_move;
       }
     }else if (seen_min_abs_pos) {
       const float min_pos = parser.linearval(min_pos_flags[i]); // min abs pos value ie: P, Q, or R
-      if(axis_was_homed((AxisEnum)i)){
+      if(axis_is_trusted((AxisEnum)i)){
         destination[i] = max(destination[i], min_pos);
       }else{
-        if((AxisEnum)i == Z_AXIS && !z_min_trusted) {
-          const float initial_delta = destination[i] - current_position[i];
-          current_position[i] = Z_MIN_POS;
-          sync_plan_position();
-          destination[i] = max(current_position[i] + initial_delta, min_pos);
-          z_min_trusted = true;
-        }else if ((AxisEnum) i == Z_AXIS){
+        if ((AxisEnum) i == Z_AXIS){
           destination[i] = max(destination[i], min(current_position[i], min_pos) );
           force_considered_safe = true;
         } else {
@@ -199,8 +193,8 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
       #else
         // Move should be clamped by software endstops elsewhere. We just need to make sure the axis is homed.
         // Toybox Alex: hmmm what made me think this ^^^^?
-        if (!axis_was_homed((AxisEnum)i)) {
-          SERIAL_ECHOLNPGM("Warning: G0/G1 safe mode feature requires axis ", C(axes[i]), " to be homed. Skipping.");
+        if (!axis_is_trusted((AxisEnum)i)) {
+          SERIAL_ECHOLNPGM("Warning: G0/G1 safe mode feature requires axis ", C(axes[i]), " to be homed and trusted. Skipping.");
           destination[i] = current_position[i];
         }
       #endif

@@ -297,7 +297,7 @@ typedef struct PlannerBlock {
     block_laser_t laser;
   #endif
 
-  int32_t line_number;              
+  int32_t line_number;
 
   void reset() { memset((char*)this, 0, sizeof(*this)); }
 
@@ -561,9 +561,13 @@ class Planner {
     static void process_cleared_lines();
     static void clear_cleared_lines();
     #endif
-    
+    #if ENABLED(TOYBOX_FAST_CMDS)
+    static std::atomic<bool> isr_cleared_nonmove_recalc;   // set by get_current_block() in ISR, read and cleared by report_isr_errors()
+    static void report_isr_errors();
+    #endif
+
     private:
-    
+
     #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
     static long _last_line_number_processed;
     static std::atomic<long> _first_line_cleared;
