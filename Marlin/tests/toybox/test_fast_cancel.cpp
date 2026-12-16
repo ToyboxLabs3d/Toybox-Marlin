@@ -300,4 +300,36 @@ MARLIN_TEST(fastcmd, stop_reason_stays_set_until_interrupted_handler_unwinds) {
   reset_machine();
 }
 
+//
+// F4: GCodeQueue::clear() reset the partial-line length but not the parser state. If the
+// cancel landed while the queue was skipping an end-of-line comment, the first line the host
+// sent after "fast-cancel-done" was swallowed.
+//
+MARLIN_TEST(fastcmd, queue_clear_resets_partial_line_parser_state) {
+  reset_machine();
+
+  host_write("G92 X1 ;layer 3");                     // partial line, parser now in "drop until EOL"
+  queue.get_available_commands();
+  TEST_ASSERT_FALSE(queue.has_commands_queued());
+
+  clear_queue_and_serial();                          // what fast_cancel()/fast_pause() do
+
+  host_write("G92 X2\n");                            // first command after the cancel
+  queue.get_available_commands();
+  TEST_ASSERT_TRUE_MESSAGE(queue.has_commands_queued(), "first command after clear was dropped as comment tail");
+  queue.clear();
+}
+
+//
+// F4b: an injected command pending at cancel time is part of the cancelled job and must not
+// survive clear() (has_commands_queued() would otherwise keep clear_queue_and_serial() spinning).
+//
+MARLIN_TEST(fastcmd, queue_clear_drops_injected_commands) {
+  reset_machine();
+  queue.inject(F("M114"));
+  TEST_ASSERT_TRUE(queue.has_commands_queued());
+  queue.clear();
+  TEST_ASSERT_FALSE_MESSAGE(queue.has_commands_queued(), "injected command survived clear()");
+}
+
 #endif // TOYBOX_FAST_CMDS

@@ -229,12 +229,25 @@ void GCodeQueue::enqueue_now_P(PGM_P const pgcode) {
 }
 
 
+#define PS_NORMAL 0
+#define PS_EOL    1
+#define PS_QUOTED 2
+#define PS_PAREN  3
+#define PS_ESC    4
+
 void GCodeQueue::clear(){
   ring_buffer.clear();
   #if ENABLED(TOYBOX_FAST_CMDS)
   for (uint8_t i = 0; i < NUM_SERIAL; i++) {
+    // Drop the half-received line AND its parser state: if the cancel landed inside a ';' comment
+    // (PS_EOL) the next line the host sends would otherwise be swallowed up to its newline.
     serial_state[i].count = 0;
+    serial_state[i].input_state = PS_NORMAL;
   }
+  // Pending injected commands would survive the clear (and keep clear_queue_and_serial()'s
+  // has_commands_queued() loop spinning forever); they belong to the cancelled job too.
+  injected_commands_P = nullptr;
+  injected_commands[0] = '\0';
   #endif
 }
 
@@ -345,12 +358,6 @@ FORCE_INLINE bool is_M29(const char * const cmd) {  // matches "M29" & "M29 ", b
   const char * const m29 = strstr_P(cmd, PSTR("M29"));
   return m29 && !NUMERIC(m29[3]);
 }
-
-#define PS_NORMAL 0
-#define PS_EOL    1
-#define PS_QUOTED 2
-#define PS_PAREN  3
-#define PS_ESC    4
 
 inline void process_stream_char(const char c, uint8_t &sis, char (&buff)[MAX_CMD_SIZE], int &ind) {
 
