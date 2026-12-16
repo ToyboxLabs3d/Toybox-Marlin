@@ -29,43 +29,50 @@
 #include <wiring_analog.h>
 #include <drivers/gpio/gpio.h>
 
-// TODO (Toybox Alex): Clean up these defines (ie add new ones)
+// Toybox dummy (non-GPIO) pins: the CS1237 load-cell "probe pin" on A4 and the
+// hall-sensor "runout pin" on Charlie are software states, not GPIOs.
 #if defined(HAS_FAKE_RUNOUT_PIN) || defined(Z_PROBE_CS1237)
-#include "../../feature/toybox/dummy_pins.h"  
+  #include "../../feature/toybox/dummy_pins.h"
+  #define TB_HAS_DUMMY_PINS 1
 #endif
-
 
 #if defined(HAS_FAKE_RUNOUT_PIN)
   extern uint32_t raw_HALL_ADC_value;
   extern bool simulate_filament_runout;
   extern bool fake_filament_pin_state;
-  #define READ(IO) ((IO) == TB_FAKE_FIL_RUNOUT_PIN ? _FIL_RUNOUT_FAKE_READ(): _READ(IO))
   #define _FIL_RUNOUT_FAKE_READ() ((simulate_filament_runout || fake_filament_pin_state) ? HIGH : LOW)
-  #define _READ(IO) (GPIO_GetBit(IO) ? HIGH : LOW)
-  // FIXME (Toybox Alex): Need better defines for this
-#elif defined(Z_PROBE_CS1237)
-  #define READ(IO) ({                                               \
-    unsigned int result;                                            \
-    const gpio_pin_t pin = (IO);                                    \
-    switch(pin) {                                                   \
-      case TB_FAKE_PROBE_PIN: /* dummy Z_MIN_PROBE_PIN for A4 */    \
-        result = cs1237.get_fake_probe_pin_state() ? HIGH : LOW;    \
-        break;                                                      \
-      default:                                                      \
-        result = GPIO_GetBit(pin) ? HIGH : LOW;                     \
-        break;                                                      \
-    }                                                               \
-    result;                                                         \
+#endif
+
+#if TB_HAS_DUMMY_PINS
+  // One switch handles every enabled dummy pin, so no combination of options can
+  // make a dummy pin fall through to GPIO_GetBit() (PIN_MAP[] out of bounds).
+  #define READ(IO) ({                                                   \
+    unsigned int result;                                                \
+    const gpio_pin_t pin = (IO);                                        \
+    switch(pin) {                                                       \
+      TERN_(HAS_FAKE_RUNOUT_PIN, case TB_FAKE_FIL_RUNOUT_PIN: result = _FIL_RUNOUT_FAKE_READ(); break;) \
+      TERN_(Z_PROBE_CS1237, case TB_FAKE_PROBE_PIN: result = cs1237.get_fake_probe_pin_state() ? HIGH : LOW; break;) \
+      default:                                                          \
+        result = GPIO_GetBit(pin) ? HIGH : LOW;                         \
+        break;                                                          \
+    }                                                                   \
+    result;                                                             \
   })
+  // pinMode() on a dummy pin is a silent no-op in the core (pin >= BOARD_NR_GPIO_PINS)
+  // unless __CORE_DEBUG (MARLIN_DEV_MODE) is on, in which case it panics. Skip it.
+  FORCE_INLINE void tb_pin_mode(const gpio_pin_t pin, const uint32_t mode) {
+    if (pin < TB_DUMMY_PIN_START) pinMode(pin, mode);
+  }
+  #define _SET_MODE(IO, M) tb_pin_mode(IO, M)
 #else
   #define READ(IO) (GPIO_GetBit(IO) ? HIGH : LOW)
+  #define _SET_MODE(IO, M) pinMode(IO, M)
 #endif
 
 #define WRITE(IO, V) (((V) > 0) ? GPIO_SetBits(IO) : GPIO_ResetBits(IO))
 #define TOGGLE(IO) (GPIO_Toggle(IO))
 
 #define _GET_MODE(IO) getPinMode(IO)
-#define _SET_MODE(IO, M) pinMode(IO, M)
 #define _SET_OUTPUT(IO) _SET_MODE(IO, OUTPUT)
 
 #define OUT_WRITE(IO, V) \
