@@ -257,3 +257,37 @@ MARLIN_TEST(g0g1_minmove, S0_does_not_enable_safe_mode) {
   TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
   set_axis_trusted(X_AXIS);
 }
+
+// P/Q/R are absolute positions given in logical (workspace) coordinates, like
+// X/Y/Z, but destination[] is native. They must be converted with
+// LOGICAL_TO_NATIVE before being compared/assigned. The Toybox configs define
+// NO_WORKSPACE_OFFSETS (conversion is the identity), so this test only runs
+// with a config that enables workspace offsets:
+//   make unit-test-single-local-docker UNIT_TEST_CONFIG=workspace_offsets
+#if HAS_WORKSPACE_OFFSET
+
+  MARLIN_TEST(g0g1_minmove, min_abs_pos_is_in_logical_coordinates) {
+    motion_setup(0, 0, 0);
+    run_gcode("G92 X10 Z5");                  // logical = native + (10, 0, 5)
+    TEST_ASSERT_EQUAL_FLOAT(10.0f, workspace_offset.x);
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, workspace_offset.z);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);  // native unchanged
+
+    run_gcode("G1 P30");                      // logical floor 30 → native 20
+    TEST_ASSERT_EQUAL_FLOAT(20.0f, current_position.x);
+    run_gcode("G1 X35 P30");                  // X35 logical = native 25 ≥ floor
+    TEST_ASSERT_EQUAL_FLOAT(25.0f, current_position.x);
+
+    set_axis_untrusted(Z_AXIS);               // untrusted Z: floor = min(cur, R) in native
+    run_gcode("G1 R5");                       // logical 5 = native 0 = cur → no move
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.z);
+    run_gcode("G1 Z20 R5");                   // Z20 logical = native 15
+    TEST_ASSERT_EQUAL_FLOAT(15.0f, current_position.z);
+    set_axis_trusted(Z_AXIS);
+    run_gcode("G1 Z0 R10");                   // trusted: floor logical 10 = native 5
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, current_position.z);
+
+    workspace_offset.reset();
+  }
+
+#endif
