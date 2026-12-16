@@ -313,4 +313,40 @@ MARLIN_TEST(planner_fastcmd, flush_uses_real_start_rate_when_planner_fell_behind
   fc_reset();
 }
 
+/**
+ * The kept tail is sized in whole blocks and the last kept block still runs its full length:
+ * calculate_trapezoid_for_block() accelerates to nominal, cruises, and only pins the exit to
+ * zero. A long travel kept as the last block therefore executes entirely (here 100 mm at full
+ * speed) before the "fast" cancel completes, although the stopping distance is a few mm.
+ * The last kept move must be shortened to the distance needed to stop from its entry speed.
+ */
+MARLIN_TEST(planner_fastcmd, flush_truncates_last_kept_block_to_stopping_distance) {
+  fc_reset();
+  TEST_ASSERT_TRUE(fc_move_x(2.0f, 200.0f));     // becomes busy
+  TEST_ASSERT_TRUE(fc_move_x(1.0f, 200.0f));     // M1: too short to stop within
+  TEST_ASSERT_TRUE(fc_move_x(100.0f, 200.0f));   // M2: long travel
+  TEST_ASSERT_NOT_NULL(fc_isr_take_block());
+  const uint8_t first = planner.block_buffer_nonbusy;
+  const uint8_t head_before = planner.block_buffer_head;
+
+  planner.decelerate_and_flush();
+
+  TEST_ASSERT_EQUAL(head_before, planner.block_buffer_head);   // both M1 and M2 are needed
+  fc_assert_stop_plan(first);
+  block_t *last = nullptr;
+  for (uint8_t i = first; i != planner.block_buffer_head; i = fc_next(i))
+    if (planner.block_buffer[i].is_move()) last = &planner.block_buffer[i];
+  TEST_ASSERT_NOT_NULL(last);
+  const float stop_mm = last->entry_speed_sqr / (2.0f * last->acceleration);
+  printf("truncate: last kept block %.2f mm, needs %.2f mm to stop from %.1f mm/s\n",
+    (double)last->millimeters, (double)stop_mm, (double)sqrtf(last->entry_speed_sqr));
+  TEST_ASSERT_TRUE_MESSAGE(last->millimeters <= stop_mm + 0.05f, "last kept block runs far beyond the stopping distance");
+  // Shortened block must still be self-consistent for the ISR
+  TEST_ASSERT_EQUAL_UINT32(last->step_event_count, last->steps.x);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, last->steps_per_mm, float(last->step_event_count) / last->millimeters);
+  TEST_ASSERT_TRUE_MESSAGE(last->accelerate_before <= 1, "truncated block should not accelerate");
+  TEST_ASSERT_TRUE_MESSAGE(fc_achievable_final_rate(*last) <= 10.0f * last->steps_per_mm, "truncated block does not end near standstill");
+  fc_reset();
+}
+
 #endif // TOYBOX_FAST_CMDS

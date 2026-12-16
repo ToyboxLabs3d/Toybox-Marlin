@@ -1704,6 +1704,7 @@ void Planner::decelerate_and_flush() {
           break;
         }
       }
+      const float carried_speed_sqr = remaining_speed_sqr;
       last_kept = first_nonbusy;
 
       for (uint8_t index = first_nonbusy;;) {
@@ -1763,6 +1764,46 @@ void Planner::decelerate_and_flush() {
           break;
         }
       }
+
+      // The kept tail is sized in whole blocks, and calculate_trapezoid_for_block() still runs
+      // the last one to its full length (accelerate to nominal, cruise, decelerate to the pinned
+      // zero exit). A long travel kept as the last block would make the "fast" cancel execute all
+      // of it. Shorten that block to the distance needed to stop from the speed it now enters at.
+      // Scaling every axis by the same factor keeps the Bresenham ratios (the ISR derives
+      // advance_dividend/divisor from steps/step_event_count when it starts the block) and
+      // steps_per_mm, so acceleration_steps_per_s2 and LA rates stay valid. planner.position is
+      // already stale for everything dropped above; the caller resyncs from the steppers.
+      // This must stay after the flagging loop above: with flag.recalculate set the ISR refuses
+      // to start the block (get_current_block), so the counts can't change under a block start
+      // even if the ISR is live; if the ISR took the block before it was flagged, it has already
+      // copied steps/step_event_count/accelerate_before/decelerate_start and these writes are inert.
+      #if DISABLED(MIXING_EXTRUDER)
+        for (uint8_t index = last_kept;; index = prev_block_index(index)) {
+          block_t * const block = &block_buffer[index];
+          if (block->is_move()) {
+            const float start_speed_sqr = index == first_move ? carried_speed_sqr : block->entry_speed_sqr,
+                        stop_mm = start_speed_sqr / (2.0f * block->acceleration);
+            if (stop_mm > 0.0f && stop_mm < block->millimeters) {
+              const uint32_t new_count = _MAX(uint32_t(CEIL(block->step_event_count * (stop_mm / block->millimeters))), 1U);
+              if (new_count < block->step_event_count) {
+                const float factor = float(new_count) / float(block->step_event_count);
+                uint32_t max_steps = 0;
+                LOOP_LOGICAL_AXES(i) {
+                  block->steps[i] = LROUND(block->steps[i] * factor);
+                  NOLESS(max_steps, block->steps[i]);
+                }
+                block->step_event_count = _MAX(max_steps, 1U);
+                block->millimeters = block->step_event_count / block->steps_per_mm;
+                TERN_(HAS_WIRED_LCD, block->segment_time_us = LROUND(block->segment_time_us * factor));
+              }
+            }
+            break;
+          }
+          if (index == first_nonbusy) {
+            break;
+          }
+        }
+      #endif
     }
   }
 
