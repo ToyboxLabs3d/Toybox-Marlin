@@ -5,8 +5,7 @@
 //e.g:"M10010 S100 \n"     set threshold 0.1mV
 void GcodeSuite::M10010(){
     if (parser.seenval('S')) {
-        const int16_t x = parser.value_int();
-        cs1237.set_threshold((int32_t)x);
+        cs1237.set_threshold(parser.value_long());   // int16_t truncated values >= 32768 uV
     } else {
         SERIAL_ECHOLNPGM("cs1237 current threshold: ", cs1237.get_threshold());
     }

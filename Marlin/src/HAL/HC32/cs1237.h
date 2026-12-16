@@ -13,6 +13,7 @@ class CS1237PollingEnabler;
 class CS1237{
     friend class CS1237PollingEnabler;
 public:
+    CS1237();
     void func_init();
     //cs1237触发状态 (cs1237 trigger state)
     //根据configuration.h设置的Z_MIN_PROBE_ENDSTOP_HIT_STATE (Based on Z_MIN_PROBE_ENDSTOP_HIT_STATE set in configuration.h)

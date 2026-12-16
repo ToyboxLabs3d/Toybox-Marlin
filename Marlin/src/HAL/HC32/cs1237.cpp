@@ -131,6 +131,14 @@ int CS1237::_sck_write(uint8_t state) {
     return 0;
 }
 
+// Zero-initialised storage would read TRIGGERED with Z_MIN_PROBE_ENDSTOP_HIT_STATE LOW
+// until func_init() runs (at the very end of setup()); start out NOT_TRIGGERED.
+CS1237::CS1237() :
+    _zero_val(INITIAL_ZERO_VALUE),
+    _threshold(CS1237_THRESHOLD),
+    _fake_probe_pin_state(FAKE_PROBE_PIN_NOT_TRIGGERED)
+{}
+
 void CS1237::func_init(void) {
     SERIAL_ECHOLNPGM("CS1237: initializing");
     _gpio_init();
