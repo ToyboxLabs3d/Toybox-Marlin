@@ -67,6 +67,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include "../toybox/test_serial.h"
 #define TRACE(...) do { fprintf(stderr, "[fwretract-test] " __VA_ARGS__); fputc('\n', stderr); fflush(stderr); } while (0)
 
 namespace {
@@ -76,28 +77,8 @@ namespace {
   // The simulated serial port has a 128-byte TX ring buffer and write() spins when it is full.
   // Nothing drains it in the unit-test binary, so run a drainer thread (like HAL/LINUX/main.cpp does)
   // and capture the bytes so tests can measure how chatty a command is.
-  std::mutex serial_capture_mutex;
-  std::string serial_capture;
-  void start_serial_drainer() {
-    static bool started = false;
-    if (started) return;
-    started = true;
-    std::thread([]{
-      for (;;) {
-        for (std::size_t i = usb_serial.transmit_buffer.available(); i > 0; i--) {
-          const char c = usb_serial.transmit_buffer.read();
-          fputc(c, stderr);
-          std::lock_guard<std::mutex> lock(serial_capture_mutex);
-          serial_capture.push_back(c);
-        }
-        std::this_thread::yield();
-      }
-    }).detach();
-  }
-  void flush_serial() {
-    const millis_t deadline = millis() + 2000UL;
-    while (usb_serial.transmit_buffer.available() && PENDING(millis(), deadline)) std::this_thread::yield();
-  }
+  // Serial drain/capture is shared across all test files (one drainer per binary): see test_serial.h.
+  void start_serial_drainer() { test_serial::start(); }
 
   float e_steps_per_mm() { return planner.settings.axis_steps_per_mm[E_AXIS_N(0)]; }
 
@@ -211,12 +192,9 @@ namespace {
 
   // Run one command and return the serial output it generated.
   std::string serial_text_for(const char *cmd) {
-    flush_serial();
-    { std::lock_guard<std::mutex> lock(serial_capture_mutex); serial_capture.clear(); }
+    test_serial::clear();
     gcode_run_sync(cmd);
-    flush_serial();
-    std::lock_guard<std::mutex> lock(serial_capture_mutex);
-    return serial_capture;
+    return test_serial::text();
   }
 
   // Bytes of serial output, not counting lines that belong to another subsystem's debug output

@@ -28,6 +28,7 @@
 #include <src/module/motion.h>
 #include <src/module/planner.h>
 
+#include "../toybox/test_serial.h"
 #include <cstring>
 #include <string>
 
@@ -43,22 +44,18 @@ namespace {
     gcode.process_parsed_command(true);
   }
 
-  // Run a command with the (otherwise muted) HAL serial connected and return
-  // what it wrote. Only for commands that print < 128 bytes: the LINUX
-  // HalSerial::write() spins when its TX ring is full and nothing drains it.
+  // Run a command with the HAL serial connected and return what it wrote (shared drainer, see test_serial.h).
   std::string serial_output_of(const char *line) {
-    std::string out;
     #ifdef __PLAT_LINUX__
-      MYSERIAL1.transmit_buffer.clear();
+      test_serial::clear();
       MYSERIAL1.host_connected = true;
       run_gcode(line);
       MYSERIAL1.host_connected = false;
-      while (MYSERIAL1.transmit_buffer.available())
-        out += char(MYSERIAL1.transmit_buffer.read());
+      return test_serial::text();
     #else
       run_gcode(line);
+      return std::string();
     #endif
-    return out;
   }
 
   void motion_setup(const float x, const float y, const float z) {

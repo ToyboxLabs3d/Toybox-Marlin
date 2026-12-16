@@ -26,6 +26,7 @@
   #include <src/feature/fwretract.h>
 #endif
 
+#include "test_serial.h"
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -36,30 +37,11 @@ extern void loop();
 
 namespace {
 
-  // Drain the simulated serial TX ring (128 bytes, blocking writer) into a string.
-  // One global instance: a Unity assertion longjmps out of the test body, so per-test
-  // helper objects would leak running threads into the following tests.
+  // Serial capture is shared across all test files (one drainer per binary): see test_serial.h.
   struct SerialCapture {
-    std::atomic<bool> stop { false };
-    std::mutex mtx;
-    std::string out;
-    std::thread th;
-    SerialCapture() : th([this] {
-      while (!stop) {
-        bool got = false;
-        while (usb_serial.transmit_buffer.available()) {
-          const char c = (char)usb_serial.transmit_buffer.read();
-          std::lock_guard<std::mutex> lk(mtx);
-          out.push_back(c);
-          got = true;
-        }
-        if (!got) std::this_thread::sleep_for(std::chrono::microseconds(200));
-      }
-    }) {}
-    ~SerialCapture() { stop = true; th.join(); }
-    void clear() { std::this_thread::sleep_for(std::chrono::milliseconds(5)); std::lock_guard<std::mutex> lk(mtx); out.clear(); }
-    std::string text() { std::this_thread::sleep_for(std::chrono::milliseconds(5)); std::lock_guard<std::mutex> lk(mtx); return out; }
-    bool contains(const char *s) { return text().find(s) != std::string::npos; }
+    void clear() { test_serial::clear(); }
+    std::string text() { return test_serial::text(); }
+    bool contains(const char *str) { return test_serial::contains(str); }
   };
 
   // Stand-in for the stepper + temperature ISRs: when armed, consume planner blocks (holding
@@ -94,7 +76,7 @@ namespace {
     ~FakeStepperIsr() { stop = true; th.join(); }
   };
 
-  SerialCapture& cap() { static SerialCapture c; return c; }
+  SerialCapture& cap() { static SerialCapture c; test_serial::start(); return c; }
   FakeStepperIsr& isr() { static FakeStepperIsr i; return i; }
 
   [[maybe_unused]] void host_write(const char *s) { while (*s) usb_serial.receive_buffer.write((uint8_t)*s++); }
@@ -121,6 +103,9 @@ namespace {
     isr().arm_on_stop = false;
     isr().block_hold_us = 500;
     cap();
+    #ifdef __PLAT_LINUX__
+      MYSERIAL1.host_connected = true;    // other test files mute the port; these tests inspect what gets printed
+    #endif
     static bool settings_loaded = false;
     if (!settings_loaded) { settings.reset(); settings_loaded = true; }
     marlin_state = MarlinState::MF_RUNNING;
@@ -141,6 +126,11 @@ namespace {
     queue.set_current_line_number(0);
     relative_mode = false;
     feedrate_mm_s = 50;
+    #if HAS_WORKSPACE_OFFSET
+      // Other test files (G0/G1 offsets, G60/G61) may leave a G92 shift behind; these tests reason in native mm.
+      workspace_offset.reset();
+      TERN_(HAS_HOME_OFFSET, home_offset.reset());
+    #endif
     current_position.reset();
     destination.reset();
     sync_plan_position();
@@ -288,7 +278,7 @@ MARLIN_TEST(fastcmd, command_arriving_before_fast_cancel_done_is_still_acknowled
   TEST_ASSERT_FALSE(moves_should_stop());
 
   loop();                                            // give an ok-after-done implementation its chance
-  TEST_ASSERT_FLOAT_WITHIN(0.001f, 7.0f, current_position.x);  // G92 itself ran
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 7.0f, NATIVE_TO_LOGICAL(current_position.x, X_AXIS));  // G92 itself ran
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("ok P"), "the G92 was executed but never acknowledged (ADVANCED_OK 'ok P.. B..' missing)");
 
   reset_machine();
@@ -440,8 +430,9 @@ MARLIN_TEST(fastcmd, fast_cancel_forgets_unexecuted_retract) {
   fwretract.reset_retract_state();
   TERN_(PREVENT_COLD_EXTRUSION, thermalManager.allow_cold_extrude = true);   // cold hotend here; M302 P1
   fill_planner(500, 1.0f, 1);                       // leave one slot for the retract block itself
-  fwretract.retract(true);                          // books current_retract = 3 and queues the E-only move
-  TEST_ASSERT_FLOAT_WITHIN(0.001f, 3.0f, fwretract.current_retract[active_extruder]);
+  const float rl = fwretract.settings.retract_length;
+  fwretract.retract(true);                          // books current_retract = retract_length and queues the E-only move
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, rl, fwretract.current_retract[active_extruder]);
   TEST_ASSERT_EQUAL_MESSAGE(0, planner.moves_free(), "retract block was not queued");
   isr().arm_on_stop = true;
 

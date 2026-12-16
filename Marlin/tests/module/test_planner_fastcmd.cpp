@@ -23,6 +23,7 @@
 #include <thread>
 #include <chrono>
 #include <unistd.h>
+#include "../toybox/test_serial.h"
 
 namespace {
 
@@ -34,12 +35,7 @@ namespace {
     if (started) return;
     started = true;
     setvbuf(stdout, nullptr, _IONBF, 0);
-    std::thread([]{
-      for (;;) {
-        while (usb_serial.transmit_buffer.available()) (void)usb_serial.transmit_buffer.read();
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-      }
-    }).detach();
+    test_serial::start();   // shared drainer (see tests/toybox/test_serial.h)
     // A blocking wait on the (non-existent) stepper ISR would otherwise hang the run forever.
     std::thread([]{
       std::this_thread::sleep_for(std::chrono::seconds(60));
