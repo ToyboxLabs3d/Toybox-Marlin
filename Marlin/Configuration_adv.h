@@ -2376,8 +2376,8 @@
       #define ADVANCE_K { 0.03 }
     #else
       #define ADVANCE_K 0.02
-    #endif  
-  #else 
+    #endif
+  #else
     #if ENABLED(DISTINCT_E_FACTORS)
       #define ADVANCE_K { 0.03 }    // (mm) Compression length per 1mm/s extruder speed, per extruder
     #else
@@ -2684,7 +2684,7 @@
 
 // The ASCII buffer for serial input
 #define MAX_CMD_SIZE 96
-// WARNING (Alex Toybox): The ESP32 firmware assumes this is a certain size. 
+// WARNING (Alex Toybox): The ESP32 firmware assumes this is a certain size.
 // Making this to small will probably cause a bunch of resends or other serial issues.
 #define BUFSIZE 11
 
@@ -2833,7 +2833,7 @@
 #if defined(ENV_ALPHA4) || defined(TBOX_TEST_ALPHA4_FWRETRACT)
 
   #define FWRETRACT
-  
+
   #if ENABLED(FWRETRACT)
     #define FWRETRACT_AUTORETRACT             // Override slicer retractions
     // Toybox Advanced Auto-retract
@@ -2842,13 +2842,13 @@
       #define TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH 1.4f
       #define TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED 3.0f
       #define TBOX_ADV_AUTORETRACT_ON_DEFAULT
-    #endif  
+    #endif
     #if ENABLED(FWRETRACT_AUTORETRACT)
       #define MIN_AUTORETRACT             0.0 // (mm) Don't convert E moves under this length
       #define MAX_AUTORETRACT            1000.0 // (mm) Don't convert E moves over this length
     #endif
 
-    // Toybox Alex: This is the same value as what we use for slicing for the A4. The A3 is sliced with a 1mm retract. 
+    // Toybox Alex: This is the same value as what we use for slicing for the A4. The A3 is sliced with a 1mm retract.
     #define RETRACT_LENGTH               0.4f // (mm) Default retract length (positive value)
 
     #define RETRACT_LENGTH_SWAP          13   // (mm) Default swap retract length (positive value)
@@ -4759,7 +4759,10 @@
  * When running in the debugger it will break for debugging. This is useful to help understand
  * a crash from a remote location. Requires ~400 bytes of SRAM and 5Kb of flash.
  */
-//#define POSTMORTEM_DEBUGGING
+// #define POSTMORTEM_DEBUGGING
+#ifdef POSTMORTEM_DEBUGGING
+  #warning "Postmortem Debugging enabled"
+#endif
 
 /**
  * Software Reset options
