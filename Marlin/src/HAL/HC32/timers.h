@@ -97,7 +97,10 @@ MARLIN_HAL_TIMER_INLINE_ATTR void HAL_timer_disable_interrupt(const timer_channe
 }
 
 MARLIN_HAL_TIMER_INLINE_ATTR bool HAL_timer_interrupt_enabled(const timer_channel_t timer_num) {
-  return timer_num->isPaused();
+  // Toybox: upstream returns isPaused() here, which is the inverse of "enabled". That made
+  // STEPPER_ISR_ENABLED() report false while the step timer was running, so Stepper::suspend()
+  // never paused it and every planner atomic section ran unprotected against the stepper ISR.
+  return !timer_num->isPaused();
 }
 
 MARLIN_HAL_TIMER_INLINE_ATTR void HAL_timer_set_compare(const timer_channel_t timer_num, const hal_timer_t compare) {
