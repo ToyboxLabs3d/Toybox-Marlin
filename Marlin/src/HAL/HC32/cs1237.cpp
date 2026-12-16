@@ -39,6 +39,12 @@ static constexpr uint8_t config_value = 0x2c;
 
 #define NEG_SPIKE_LOG_INTERVAL_MS 500
 
+#ifdef TOYBOX_DEBUG_CS1237
+    #define CS1237_DEBUG_ECHOLN(V...) SERIAL_ECHOLN(V)
+#else
+    #define CS1237_DEBUG_ECHOLN(V...) NOOP
+#endif
+
 #if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
     #define FAKE_PROBE_PIN_NOT_TRIGGERED 1
     #define FAKE_PROBE_PIN_TRIGGERED 0
@@ -257,10 +263,10 @@ int32_t CS1237::get_current_value()
 {
 
     if(_last_read_time_ms == 0 || (millis() - _last_read_time_ms) >= 100) {
-        SERIAL_ECHOLNPGM("CS1237: repopulating value buffer");
+        CS1237_DEBUG_ECHOLN("CS1237: repopulating value buffer");
         for(_prev_values_index = 0; _prev_values_index < CS1237_NUM_PREV_VALUES-1; _prev_values_index++){
             _prev_values[_prev_values_index] = _data_deal(get_raw_data());
-            // SERIAL_ECHOLNPGM("CS1237: value: ", _prev_values[_prev_values_index]);
+            CS1237_DEBUG_ECHOLN("CS1237: value: ", _prev_values[_prev_values_index]);
         }
 #ifdef LOG_CS1237_SAMPLE_RATE
         _sample_count_start_time_ms = millis();
@@ -276,7 +282,7 @@ int32_t CS1237::get_current_value()
     const int32_t raw_data = (int32_t)(get_raw_data());
     const int32_t deal_val = _data_deal(raw_data);
     _prev_values[_prev_values_index] = deal_val;
-    // SERIAL_ECHOLNPGM("CS1237: value: ", _prev_values[_prev_values_index]);
+    CS1237_DEBUG_ECHOLN("CS1237: value: ", deal_val);
 
     _prev_values_index = (_prev_values_index + 1) % CS1237_NUM_PREV_VALUES;
 
@@ -293,7 +299,7 @@ int32_t CS1237::get_current_value()
 #endif
 
     const int32_t median = get_median_of_prev_values(_prev_values);
-    // SERIAL_ECHOLNPGM("CS1237: median value: ", median);
+    CS1237_DEBUG_ECHOLN("CS1237: median value: ", median);
     return median;
 }
 

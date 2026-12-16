@@ -1504,6 +1504,7 @@
   #define Z_MIN_PROBE_PIN  PB12
 #elif defined(ENV_ALPHA4)
   #define Z_PROBE_CS1237
+  //#define TOYBOX_DEBUG_CS1237   // Verbose CS1237 load-cell logging (errors are always printed)
 #endif
 /**
  * Probe Type
