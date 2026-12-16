@@ -97,6 +97,9 @@ MARLIN_HAL_TIMER_INLINE_ATTR void HAL_timer_disable_interrupt(const timer_channe
 }
 
 MARLIN_HAL_TIMER_INLINE_ATTR bool HAL_timer_interrupt_enabled(const timer_channel_t timer_num) {
+  // Toybox Alex: The return value seems like the opposite of what the function name suggests.
+  // Inverting the value will however cause crashes (resets with no logs, at least not without
+  // POSTMORTEM_DEBUGGING enabled)
   return timer_num->isPaused();
 }
 
