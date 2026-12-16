@@ -113,6 +113,11 @@ void fast_pause(){
     clear_queue_and_serial();
     synchronize_or_force_stop();
     planner.process_cleared_lines();
+    // The ISR-side clear_block_buffer() only moved the ring indices: planner.position (and
+    // current_position, planned ahead) still point at the end of the dropped blocks while the
+    // steppers stopped at the end of the last executed line. Adopt the true position or every
+    // move after the resume is offset by the dropped distance.
+    resync_position_from_steppers();
 }
 
 
@@ -133,6 +138,7 @@ void on_filament_runout(){
 
     planner.synchronize();
     planner.process_cleared_lines();
+    resync_position_from_steppers();   // same ISR-side clear as fast_pause(): adopt the true stop
     // SERIAL_ECHO_MSG("synchronized planner after runout event");
 }
 #endif // HAS_FILAMENT_SENSOR

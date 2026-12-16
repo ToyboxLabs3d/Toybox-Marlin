@@ -218,4 +218,34 @@ MARLIN_TEST(fastcmd, single_segment_arc_cancelled_inside_buffer_line_keeps_posit
   set_move_stop_reason(MoveStopReason::None);
 }
 
+//
+// F2: fast_pause() lets the stepper ISR drop the rest of the buffer at a line boundary
+// (Planner::get_current_block -> clear_block_buffer). The planner's own position is then the
+// end of the dropped blocks while the steppers stopped earlier. The next move after
+// "synced-after-stop" must be planned from where the steppers really are.
+//
+MARLIN_TEST(fastcmd, fast_pause_resyncs_planner_position_after_isr_clear) {
+  reset_machine();
+  fill_planner(200);                               // 15 x 1 mm moves, line numbers 200..214
+  isr().armed = true;                              // ISR sees need_to_clear on the first block and drops everything
+
+  fast_pause();
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 200"), "ISR should have reported the first dropped line");
+
+  // Steppers never moved (fake ISR), so the true position is 0. Planner and current_position must agree.
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
+  TEST_ASSERT_EQUAL_INT32_MESSAGE(LROUND(planner.get_axis_position_mm(X_AXIS) * planner.settings.axis_steps_per_mm[X_AXIS]),
+                                  planner.position.x, "planner.position is stale after the ISR cleared the buffer");
+
+  // Resume: host re-sends from first_line_cleared. A move back to X=15 must be a real 15 mm move.
+  set_move_stop_reason(MoveStopReason::None);
+  isr().armed = false;
+  xyze_pos_t p = current_position; p.x = 15;
+  const bool queued = planner.buffer_line(p, 50.0f);
+  TEST_ASSERT_TRUE_MESSAGE(queued, "a 15 mm move from the true position was treated as a zero-length move");
+  TEST_ASSERT_EQUAL_INT32(LROUND(15 * planner.settings.axis_steps_per_mm[X_AXIS]), planner.block_buffer[planner.block_buffer_tail].steps.x);
+  planner.clear_block_buffer();
+}
+
 #endif // TOYBOX_FAST_CMDS
