@@ -248,4 +248,56 @@ MARLIN_TEST(fastcmd, fast_pause_resyncs_planner_position_after_isr_clear) {
   planner.clear_block_buffer();
 }
 
+//
+// F3: the stop reason used to be cleared by loop() one full iteration after the cancel. A
+// command that reached the queue in that iteration (host reacted to the cancel's "ok" before
+// "fast-cancel-done") was executed with moves_should_stop() still true: its motion dropped and
+// its "ok" suppressed, so the host waited forever.
+//
+MARLIN_TEST(fastcmd, command_arriving_before_fast_cancel_done_is_still_acknowledged) {
+  reset_machine();
+
+  usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  loop();                                            // idle() handles the cancel (planner empty -> instant)
+  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+
+  host_write("G92 X7\n");                            // arrives before the host could see fast-cancel-done
+  loop();                                            // queue.advance() runs it; loop() then prints done
+  TEST_ASSERT_TRUE(cap().contains("fast-cancel-done"));
+  TEST_ASSERT_FALSE(moves_should_stop());
+
+  loop();                                            // give an ok-after-done implementation its chance
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 7.0f, current_position.x);  // G92 itself ran
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("ok P"), "the G92 was executed but never acknowledged (ADVANCED_OK 'ok P.. B..' missing)");
+
+  reset_machine();
+}
+
+//
+// F3 (nesting property kept): when the cancel runs inside a handler, the reason must stay set
+// until that handler has unwound (so nested moves/subcommands are still refused) and only then
+// be finished by loop(). Passes on HEAD too; pins the property the fix must keep.
+//
+MARLIN_TEST(fastcmd, stop_reason_stays_set_until_interrupted_handler_unwinds) {
+  reset_machine();
+  fill_planner(400);
+  isr().arm_on_stop = true;
+
+  host_write("G1 X60 F3000\n");
+  queue.get_available_commands();
+  usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;   // host sent M10004
+  queue.advance();                                   // G1 -> buffer_line() -> idle() -> fast_cancel(), nested
+
+  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+  TEST_ASSERT_TRUE_MESSAGE(moves_should_stop(), "reason must survive the unwinding of the interrupted handler");
+  TEST_ASSERT_FALSE_MESSAGE(cap().contains("fast-cancel-done"), "done must not be printed from inside the handler");
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
+
+  loop();
+  TEST_ASSERT_TRUE(cap().contains("fast-cancel-done"));
+  TEST_ASSERT_FALSE(moves_should_stop());
+
+  reset_machine();
+}
+
 #endif // TOYBOX_FAST_CMDS

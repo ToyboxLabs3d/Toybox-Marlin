@@ -284,7 +284,6 @@ PGMSTR(M112_KILL_STR, "M112 Shutdown");
 MarlinState marlin_state = MarlinState::MF_INITIALIZING;
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-static bool was_stopping_moves = false;
 static MoveStopReason move_stop_reason = MoveStopReason::None;
 
 void set_move_stop_reason(MoveStopReason reason) {
@@ -301,6 +300,32 @@ MoveStopReason get_move_stop_reason() {
 
 bool moves_should_stop() {
   return move_stop_reason != MoveStopReason::None;
+}
+
+/**
+ * Finish a fast-cancel / fast-pause: tell the host it may send again and clear the stop reason.
+ *
+ * fast_cancel()/fast_pause() run from idle(), so they can be nested inside a G-code handler
+ * (typically buffer_line() waiting for a planner slot). The reason must stay set until that
+ * handler has unwound, and must be cleared BEFORE the next command is dispatched, otherwise a
+ * command the host sent after the cancel's "ok" is executed with its motion dropped and its
+ * "ok" suppressed. loop() therefore calls this right after idle() (cancel handled at top level,
+ * no handler to unwind) and right after queue.advance() (cancel handled inside a handler).
+ */
+static void finish_move_stop() {
+  if (!moves_should_stop()) return;
+  switch (get_move_stop_reason()) {
+    case MoveStopReason::FastCancel:
+      SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
+      break;
+    case MoveStopReason::FastPause:
+      SERIAL_ECHOLNPGM("synced-after-stop"); // tell ESP32 it's okay to start sending commands again
+      break;
+    default:
+      SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
+      break;
+  }
+  set_move_stop_reason(MoveStopReason::None);
 }
 #endif
 // For M109 and M190, this flag may be cleared (by M108) to exit the wait loop
@@ -1781,6 +1806,10 @@ void loop() {
   do {
     idle();
 
+    // A fast-cancel/pause handled by that idle() has no handler to unwind: finish it now so the
+    // command dispatched below is not run with the stop reason still set.
+    TERN_(TOYBOX_FAST_CMDS, finish_move_stop());
+
     #if HAS_MEDIA
       if (card.flag.abort_sd_printing) abortSDPrinting();
       if (marlin_state == MarlinState::MF_SD_COMPLETE) finishSDPrinting();
@@ -1788,35 +1817,14 @@ void loop() {
 
     queue.advance();
 
+    // A fast-cancel/pause handled inside the handler that advance() just ran has now unwound.
+    TERN_(TOYBOX_FAST_CMDS, finish_move_stop());
+
     #if ANY(POWER_OFF_TIMER, POWER_OFF_WAIT_FOR_COOLDOWN)
       powerManager.checkAutoPowerOff();
     #endif
 
     endstops.event_handler();
-
-    #if ENABLED(TOYBOX_FAST_CMDS)
-    // leave move stop reason set for at least one full loop
-    if(was_stopping_moves){
-      SERIAL_ECHOLNPGM("Handling was_stopping_moves");
-      switch (get_move_stop_reason()) {
-        case MoveStopReason::None:
-          SERIAL_ECHOLN("Error: was_stopping_moves with no MoveStopReason");
-          break;
-        case MoveStopReason::FastCancel:
-          SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
-          break;
-        case MoveStopReason::FastPause:
-          SERIAL_ECHOLNPGM("synced-after-stop"); // tell ESP32 it's okay to start sending commands again
-          break;
-        default:
-          SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
-          break;
-      }
-      set_move_stop_reason(MoveStopReason::None);
-      was_stopping_moves = false;
-    }
-    was_stopping_moves = moves_should_stop();
-    #endif
 
     TERN_(HAS_TFT_LVGL_UI, printer_state_polling());
 
