@@ -70,6 +70,8 @@ public:
    static bool in_advanced_autoretract_mode() {
      return autoretract_mode == AutoRetractMode::ADVANCED;
    }
+   static float get_retracted_amnt() { return retracted_amnt; }
+   static AutoRetractMode get_autoretract_mode() { return autoretract_mode; }
    static void clamp_move();
    static void track_change(const float e_move); // ie: fake
    static void g10_g11(const bool retracting);

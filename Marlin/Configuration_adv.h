@@ -2819,7 +2819,11 @@
  * Note that M207 / M208 / M209 settings are saved to EEPROM.
  */
 
-#ifdef ENV_ALPHA4
+// Toybox: test-only hook. Lets the native unit-test build (which emulates ENV_ALPHA3) exercise the
+// Alpha4 FWRETRACT block below. Enabled by test/004-tbox_adv_autoretract.ini; never enable for a board build.
+//#define TBOX_TEST_ALPHA4_FWRETRACT
+
+#if defined(ENV_ALPHA4) || defined(TBOX_TEST_ALPHA4_FWRETRACT)
 
   #define FWRETRACT
   
