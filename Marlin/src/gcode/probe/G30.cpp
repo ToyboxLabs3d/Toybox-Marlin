@@ -120,7 +120,16 @@ void GcodeSuite::G30() {
       #if HAS_HOTEND_OFFSET
         zoffs += hotend_offset[active_extruder].z;
       #endif
-      const float targetZ = zoffs + Z_PROBE_LOW_POINT; // FIXME(Toybox Alex): Make Z_PROBE_LOW_POINT lower
+      float targetZ = zoffs + Z_PROBE_LOW_POINT; // FIXME(Toybox Alex): Make Z_PROBE_LOW_POINT lower
+      if (!axis_is_trusted(Z_AXIS)) {
+        // Z is only a guess here (Z_CAN_FALL_DOWN boot value / after M84): the believed position is
+        // Z_MIN_POS, deploy() just raised it to Z_CLEARANCE_DEPLOY_PROBE, so an absolute low point of
+        // -7.5 is a mere 2.5 mm below where the nozzle physically started -- nothing can trigger.
+        // Search the whole travel instead, like a homing move; the probe hit (latched below) or
+        // the sensor-fault check ends it.
+        NOMORE(targetZ, current_position.z - (Z_MAX_POS - Z_MIN_POS));
+        SERIAL_ECHOLNPGM("G30: Z not trusted, searching down to Z", targetZ);
+      }
 
       // 4. 执行单次慢速下探 (Perform a single slow probe move downward)
       endstops.hit_on_purpose();   // no stale hit bits from an earlier move
