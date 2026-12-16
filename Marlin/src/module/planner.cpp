@@ -760,15 +760,8 @@ bool Planner::clear_held_blocks() {
   return dropped;
 }
 
-/**
- * Report the line the host has to rewind to. If the hold dropped blocks that is the first
- * dropped line; otherwise (buffer ran empty before a boundary) fallback_line, which the caller
- * derives from the line that was in flight (see fast_pause()). Nothing is printed when neither
- * is known.
- */
-void Planner::process_cleared_lines(const long fallback_line/*=NO_LINE_NUMBER*/) {
-  long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
-  if (line == NO_LINE_NUMBER) line = fallback_line;
+// Tell the host the line it has to rewind to (see fast_pause_resume_line()).
+void Planner::report_first_line_cleared(const long line) {
   if(line != NO_LINE_NUMBER){
     SERIAL_ECHO_MSG("first_line_cleared: ", line);
   }

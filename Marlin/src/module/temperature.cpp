@@ -28,6 +28,9 @@
 //#define IGNORE_THERMOCOUPLE_ERRORS
 
 #include "../MarlinCore.h"
+#if ENABLED(TOYBOX_FAST_CMDS)
+  #include "../feature/toybox/fast_commands.h"
+#endif
 #include "../HAL/shared/Delay.h"
 #include "../lcd/marlinui.h"
 #include "../gcode/gcode.h"
@@ -4700,7 +4703,7 @@ void Temperature::isr() {
     void Temperature::softWaitForTemp(celsius_t target_temp, uint8_t target_extruder)
     {
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(moves_should_stop()){
+        if(fast_cmd_abort_wait()){
           return;
         }
       #endif
@@ -4729,7 +4732,7 @@ void Temperature::isr() {
           SERIAL_EOL();
         }
         #if ENABLED(TOYBOX_FAST_CMDS)
-          if(moves_should_stop()){
+          if(fast_cmd_abort_wait()){   // cancel, or pause (the line is then replayed by the host)
             return;
           }
         #endif

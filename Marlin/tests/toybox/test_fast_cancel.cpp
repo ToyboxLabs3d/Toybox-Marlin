@@ -69,6 +69,7 @@ namespace {
   // (a real ISR holds the busy block for milliseconds; this one can't).
   struct FakeStepperIsr {
     std::atomic<bool> stop { false }, armed { false }, arm_on_stop { false };
+    std::atomic<int> block_hold_us { 500 };     // how long each block stays "busy"
     std::thread th;
     FakeStepperIsr() : th([this] {
       uint32_t waiting = 0;
@@ -77,14 +78,14 @@ namespace {
         if (arm_on_stop && !armed) {
           // Safety valve: if no cancel ever shows up, drain anyway after ~5 s so the test fails
           // instead of the main thread spinning in get_next_free_block() forever.
-          if (moves_should_stop() || ++waiting > 50000) {
+          if (get_move_stop_reason() != MoveStopReason::None || ++waiting > 50000) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             armed = true;
           }
         }
         else waiting = 0;
         if (armed && planner.get_current_block()) {
-          std::this_thread::sleep_for(std::chrono::microseconds(500));
+          std::this_thread::sleep_for(std::chrono::microseconds(block_hold_us.load()));
           planner.release_current_block();
         }
         std::this_thread::sleep_for(std::chrono::microseconds(100));
@@ -98,6 +99,16 @@ namespace {
 
   [[maybe_unused]] void host_write(const char *s) { while (*s) usb_serial.receive_buffer.write((uint8_t)*s++); }
 
+  // "N<n> <cmd>*<checksum>\n" as the host would send it (N requires a checksum).
+  [[maybe_unused]] void host_write_numbered(const long n, const char *cmd) {
+    char line[96];
+    const int len = snprintf(line, sizeof(line), "N%ld %s", n, cmd);
+    uint8_t cs = 0;
+    for (int i = 0; i < len; i++) cs ^= (uint8_t)line[i];
+    snprintf(line + len, sizeof(line) - len, "*%u\n", cs);
+    host_write(line);
+  }
+
   // parser.line_number (what planner blocks are tagged with) is private; parse() sets it from an N prefix.
   void set_parser_line(const int32_t n) {
     char b[24];
@@ -108,6 +119,7 @@ namespace {
   void reset_machine() {
     isr().armed = false;
     isr().arm_on_stop = false;
+    isr().block_hold_us = 500;
     cap();
     static bool settings_loaded = false;
     if (!settings_loaded) { settings.reset(); settings_loaded = true; }
@@ -137,13 +149,13 @@ namespace {
     cap().clear();
   }
 
-  // Queue BLOCK_BUFFER_SIZE-1-leave_free short X moves; with leave_free == 0 the next
-  // buffer_line() has to idle() for a slot.
-  [[maybe_unused]] void fill_planner(const int32_t first_line, const float dx=1.0f, const uint8_t leave_free=0) {
+  // Queue BLOCK_BUFFER_SIZE-1-leave_free short X moves (one line number per block, or all on
+  // first_line); with leave_free == 0 the next buffer_line() has to idle() for a slot.
+  [[maybe_unused]] void fill_planner(const int32_t first_line, const float dx=1.0f, const uint8_t leave_free=0, const bool same_line=false) {
     xyze_pos_t p = current_position;
     for (uint8_t i = 0; i < BLOCK_BUFFER_SIZE - 1 - leave_free; i++) {
       p.x += dx;
-      set_parser_line(first_line + i);
+      set_parser_line(same_line ? first_line : first_line + i);
       TEST_ASSERT_TRUE_MESSAGE(planner.buffer_line(p, 50.0f), "fill: buffer_line rejected");
     }
     set_parser_line(NO_LINE_NUMBER);
@@ -229,12 +241,18 @@ MARLIN_TEST(fastcmd, single_segment_arc_cancelled_inside_buffer_line_keeps_posit
 //
 MARLIN_TEST(fastcmd, fast_pause_resyncs_planner_position_after_isr_clear) {
   reset_machine();
+  isr().block_hold_us = 50000;
+  isr().armed = true;
   fill_planner(200);                               // 15 x 1 mm moves, line numbers 200..214
-  isr().armed = true;                              // ISR sees the hold on the first block: everything is dropped
+  for (int i = 0; i < 2000 && planner.block_buffer_nonbusy == planner.block_buffer_tail; i++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_EQUAL(200, planner.last_line_number_processed());   // line 200 executing; 201..214 will be dropped
 
   fast_pause();
   TEST_ASSERT_FALSE(planner.has_blocks_queued());
-  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 200"), "ISR should have reported the first dropped line");
+  loop();                                          // finish_move_stop(): synchronize, report, synced-after-stop
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 201"), "resume = executed line + 1");
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
 
   // Steppers never moved (fake ISR), so the true position is 0. Planner and current_position must agree.
   TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
@@ -468,9 +486,7 @@ MARLIN_TEST(fastcmd, isr_parks_at_line_boundary_and_main_context_clears) {
   TEST_ASSERT_FALSE(planner.has_blocks_queued());
   TEST_ASSERT_FALSE(planner.need_to_clear);
   TEST_ASSERT_FALSE(planner.parked_at_line_boundary);
-  cap().clear();
-  planner.process_cleared_lines();
-  TEST_ASSERT_TRUE(cap().contains("first_line_cleared: 600"));
+  TEST_ASSERT_EQUAL_MESSAGE(600, planner.take_first_line_cleared(), "ISR must record the line it parked on");
 
   // Hold released: the next line is delivered again.
   xyze_pos_t p = current_position; p.x += 1;
@@ -481,6 +497,158 @@ MARLIN_TEST(fastcmd, isr_parks_at_line_boundary_and_main_context_clears) {
   TEST_ASSERT_FALSE_MESSAGE(planner.has_blocks_queued(), "block after the released hold was never delivered");
   TEST_ASSERT_FALSE(planner.parked_at_line_boundary);
 
+  reset_machine();
+}
+
+//
+// Fast-pause rule 2: the steppers' line m finishes, the ISR parks at the next line, main drops
+// everything behind m. The interrupted handler (line n > m) had its motion dropped before it ran,
+// so its remaining motion is refused, its ok suppressed, and the host resumes at m+1.
+//
+MARLIN_TEST(fastcmd, fast_pause_with_lines_dropped_refuses_the_handler_and_resumes_after_executed_line) {
+  reset_machine();
+  isr().block_hold_us = 50000;                     // 50 ms per block: plenty of time to pause inside line 200
+  isr().armed = true;
+  fill_planner(200);                               // lines 200..214, planner full
+  for (int i = 0; i < 2000 && planner.block_buffer_nonbusy == planner.block_buffer_tail; i++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_EQUAL_MESSAGE(200, planner.last_line_number_processed(), "line 200 should be executing");
+
+  host_write_numbered(1, "G1 X60 F3000");
+  queue.get_available_commands();
+  usb_serial.emergency_state.fast_pause_line_number = EP_CMD_WITHOUT_LINE_NUMBER;   // host sent M10005
+  queue.advance();                                 // N1 G1 -> buffer_line() -> idle() -> fast_pause(), nested
+
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastPause), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_EQUAL_MESSAGE(200, planner.last_line_number_processed(), "m: the executing line finished, nothing else ran");
+  TEST_ASSERT_TRUE_MESSAGE(fast_pause_refuses_motion(), "lines were dropped: the handler's motion must be refused");
+  TEST_ASSERT_TRUE(moves_should_stop());
+  TEST_ASSERT_FALSE_MESSAGE(cap().contains("ok N1"), "the refused line must not be acked");
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+  // Position = true stop (fake steppers never move: 0), not the refused G1's X60.
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
+  TEST_ASSERT_EQUAL_INT32(0, planner.position.x);
+  TEST_ASSERT_EQUAL(201, fast_pause_resume_line());
+
+  loop();                                          // handler unwound: synchronize, report, synced-after-stop
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 201"), "resume = executed line m + 1");
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_FALSE(moves_should_stop());
+
+  reset_machine();
+}
+
+//
+// Fast-pause rule 3 (nested): the planner only holds blocks of the handler's own line n (== m).
+// The buffer runs dry without a boundary, nothing is dropped, so the handler finishes line n
+// from the true position and acks it; the host resumes at n+1.
+//
+MARLIN_TEST(fastcmd, fast_pause_with_nothing_dropped_lets_the_handler_finish_its_line) {
+  reset_machine();
+  isr().block_hold_us = 50000;
+  isr().armed = true;
+  fill_planner(1, 1.0f, 0, true);                  // 15 blocks, all line 1 (earlier segments of N1), planner full
+  for (int i = 0; i < 2000 && planner.block_buffer_nonbusy == planner.block_buffer_tail; i++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_EQUAL(1, planner.last_line_number_processed());     // line 1 (== n) is executing
+
+  host_write_numbered(1, "G1 X60 F3000");
+  queue.get_available_commands();
+  usb_serial.emergency_state.fast_pause_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  queue.advance();                                 // nested pause; ISR runs all of line 1, buffer dry, no clear
+
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastPause), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_FALSE_MESSAGE(fast_pause_refuses_motion(), "nothing was dropped: the handler must not be refused");
+  TEST_ASSERT_FALSE(moves_should_stop());
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("ok N1"), "the completed line must be acked by its own number");
+  TEST_ASSERT_FALSE_MESSAGE(cap().contains("synced-after-stop"), "synced-after-stop must wait for the handler to unwind");
+  TEST_ASSERT_EQUAL_INT32_MESSAGE(LROUND(60 * planner.settings.axis_steps_per_mm[X_AXIS]), planner.position.x,
+                                  "the remaining segment must be planned from the true position");
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.0f, current_position.x);
+
+  loop();
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 2"), "resume = n + 1");
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+
+  reset_machine();
+}
+
+//
+// Fast-pause rule 3 (top level): pause arrives while idle after line 1 finished -> nothing to
+// drop, no handler: resume = last processed line + 1.
+//
+MARLIN_TEST(fastcmd, fast_pause_while_idle_reports_the_next_line) {
+  reset_machine();
+  isr().armed = true;                              // everything queued is executed immediately
+
+  host_write_numbered(1, "G1 X5 F3000");
+  queue.get_available_commands();
+  loop();                                          // N1 runs and is acked
+  TEST_ASSERT_TRUE(cap().contains("ok N1"));
+  for (int i = 0; i < 2000 && planner.has_blocks_queued(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());  // the steppers finished line 1 before the pause arrives
+  cap().clear();
+
+  usb_serial.emergency_state.fast_pause_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  loop();                                          // idle(): fast_pause() at top level; nothing to drop; finish
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 2"), "with nothing dropped, report last line + 1");
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
+
+  reset_machine();
+}
+
+//
+// Fast-pause rule 4: a blocking wait (G4 dwell) aborts at once; the line did not complete, so
+// its ok is suppressed and the host replays it: resume = n.
+//
+MARLIN_TEST(fastcmd, fast_pause_during_dwell_aborts_it_and_replays_the_line) {
+  reset_machine();
+  isr().armed = true;
+
+  host_write_numbered(1, "G4 P2000");
+  queue.get_available_commands();
+  usb_serial.emergency_state.fast_pause_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  const millis_t t0 = millis();
+  queue.advance();                                 // G4 -> dwell() -> idle() -> fast_pause() -> dwell aborts
+  TEST_ASSERT_TRUE_MESSAGE(millis() - t0 < 1500, "dwell must abort immediately on pause");
+
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastPause), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_TRUE_MESSAGE(fast_pause_handler_interrupted(), "an aborted wait interrupts the handler");
+  TEST_ASSERT_FALSE(fast_pause_refuses_motion());
+  TEST_ASSERT_FALSE_MESSAGE(cap().contains("ok N1"), "a cut-short line must not be acked");
+  TEST_ASSERT_EQUAL(1, fast_pause_resume_line());
+
+  loop();
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 1"), "resume = the aborted line itself");
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
+
+  reset_machine();
+}
+
+//
+// Fast-pause rule 4 (heat waits): fast_pause() releases wait_for_heatup like M108 and counts
+// the M109/M190 line as interrupted (resume = n, ok suppressed).
+//
+MARLIN_TEST(fastcmd, fast_pause_releases_wait_for_heatup_and_replays_the_line) {
+  reset_machine();
+  set_parser_line(9);                              // the M109 "in flight"
+  wait_for_heatup = true;
+
+  fast_pause();
+  TEST_ASSERT_FALSE_MESSAGE(wait_for_heatup, "fast_pause() must release M109/M190 waits");
+  TEST_ASSERT_TRUE(fast_pause_handler_interrupted());
+  TEST_ASSERT_EQUAL(9, fast_pause_resume_line());
+
+  loop();
+  TEST_ASSERT_TRUE(cap().contains("first_line_cleared: 9"));
+  TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
+
+  set_parser_line(NO_LINE_NUMBER);
   reset_machine();
 }
 

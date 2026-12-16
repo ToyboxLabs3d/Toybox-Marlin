@@ -72,6 +72,9 @@ GcodeSuite gcode;
 #endif
 
 #include "../MarlinCore.h" // for idle, kill
+#if ENABLED(TOYBOX_FAST_CMDS)
+  #include "../feature/toybox/fast_commands.h"
+#endif
 
 // Inactivity shutdown
 millis_t GcodeSuite::previous_move_ms = 0,
@@ -251,7 +254,7 @@ void GcodeSuite::dwell(millis_t time) {
   time += millis();
   while (PENDING(millis(), time)){
     #ifdef TOYBOX_FAST_CMDS
-      if(moves_should_stop()){
+      if(fast_cmd_abort_wait()){   // cancel, or pause (the dwell line is then replayed by the host)
         return;
       }
     #endif
@@ -1206,8 +1209,19 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
     // This means the current command is no longer valid. If we try to send an "ok" it will
     // just be the wrong line number.
     && !moves_should_stop()
+    // Same for a fast-pause that cut this handler short (its motion refused or its wait aborted).
+    && !fast_pause_handler_interrupted()
   #endif
   ) {
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      long n;
+      if (get_move_stop_reason() == MoveStopReason::FastPause && (n = parser.get_line_number()) != NO_LINE_NUMBER) {
+        // A fast-pause nested in this handler cleared the ring buffer, so the slot ok_to_send()
+        // would read is stale. The line finished normally: ack it by its own number.
+        queue.ok_to_send(&n);
+      }
+      else
+    #endif
     queue.ok_to_send();
   }
 

@@ -309,7 +309,11 @@ MoveStopReason get_move_stop_reason() {
 }
 
 bool moves_should_stop() {
-  return move_stop_reason != MoveStopReason::None;
+  switch (move_stop_reason) {
+    case MoveStopReason::FastCancel: return true;
+    case MoveStopReason::FastPause:  return fast_pause_refuses_motion();   // only once lines were dropped
+    default:                         return false;
+  }
 }
 
 /**
@@ -323,14 +327,15 @@ bool moves_should_stop() {
  * no handler to unwind) and right after queue.advance() (cancel handled inside a handler).
  */
 static void finish_move_stop() {
-  if (!moves_should_stop()) return;
   switch (get_move_stop_reason()) {
+    case MoveStopReason::None:
+      return;
     case MoveStopReason::FastCancel:
       SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
       break;
     case MoveStopReason::FastPause:
-      SERIAL_ECHOLNPGM("synced-after-stop"); // tell ESP32 it's okay to start sending commands again
-      break;
+      fast_pause_finish();                  // synchronize, first_line_cleared, synced-after-stop, clears the reason
+      return;
     default:
       SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
       break;

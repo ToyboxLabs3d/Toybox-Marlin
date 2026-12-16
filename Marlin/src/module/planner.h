@@ -572,9 +572,10 @@ class Planner {
     static void hold_at_line_boundary() { parked_at_line_boundary = false; need_to_clear = true; }
     static void release_line_boundary_hold() { need_to_clear = false; parked_at_line_boundary = false; }
     static bool clear_held_blocks();
-    static void process_cleared_lines(const long fallback_line=NO_LINE_NUMBER);
+    static long take_first_line_cleared() { return _first_line_cleared.exchange(NO_LINE_NUMBER); }   // line the ISR parked on, if any
+    static void report_first_line_cleared(const long line);
     static void clear_cleared_lines();
-    static long last_line_number_processed() { return _last_line_number_processed; }
+    static long last_line_number_processed() { return _last_line_number_processed; }   // last line the steppers started
     #endif
     #if ENABLED(TOYBOX_FAST_CMDS)
     static std::atomic<bool> isr_cleared_nonmove_recalc;   // set by get_current_block() in ISR, read and cleared by report_isr_errors()
