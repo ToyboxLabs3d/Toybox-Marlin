@@ -2021,18 +2021,22 @@ bool Planner::_populate_block(
   , float &minimum_planner_speed_sqr
 ) {
   xyze_long_t dist = target - position;
-  if(dist.e < 0) {
-    SERIAL_ECHOLNPGM("Backwards E move: ", dist.e, " steps. ", double(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ----------------------------------------------------------------------------------------------");
-    // fwretract.M209_report();
-  } else if(dist.e && !dist.x && !dist.y && !dist.z) {
-    SERIAL_ECHOLNPGM("Pure E move: ", dist.e, " steps. ", double(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ------------------------------------------------------------------------------------------------");
-    // fwretract.M209_report();
-  }
-  // hella verbose. debugging only
-  else if(dist.e){
-    // SERIAL_ECHOLNPGM("E move: ", dist.e, " steps. ", double(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ------------------------------------------------------------------------------------------------");
-    // fwretract.M209_report();
-  }
+  #if ENABLED(TOYBOX_DEBUG_PLANNER)
+    // Each line is ~130 bytes against a 128-byte TX ring at 250 kbaud: ~5 ms of planner stall
+    // per retract/unretract. Debug builds only.
+    if(dist.e < 0) {
+      SERIAL_ECHOLNPGM("Backwards E move: ", dist.e, " steps. ", float(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ----------------------------------------------------------------------------------------------");
+      // fwretract.M209_report();
+    } else if(dist.e && !dist.x && !dist.y && !dist.z) {
+      SERIAL_ECHOLNPGM("Pure E move: ", dist.e, " steps. ", float(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ------------------------------------------------------------------------------------------------");
+      // fwretract.M209_report();
+    }
+    // hella verbose. debugging only
+    else if(dist.e){
+      // SERIAL_ECHOLNPGM("E move: ", dist.e, " steps. ", float(dist.e) / settings.axis_steps_per_mm[E_AXIS_N(extruder)], " mm ------------------------------------------------------------------------------------------------");
+      // fwretract.M209_report();
+    }
+  #endif
 
   /* <-- add a slash to enable
     SERIAL_ECHOLNPGM(

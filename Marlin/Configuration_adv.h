@@ -2877,6 +2877,10 @@
   #endif
 #endif
 
+// Toybox debug logging (planner): per-move "Backwards E move" / "Pure E move" serial lines
+// from Planner::_populate_block(). Each line stalls the planner ~5 ms at 250 kbaud.
+//#define TOYBOX_DEBUG_PLANNER
+
 // @section tool change
 
 /**
