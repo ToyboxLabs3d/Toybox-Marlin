@@ -313,9 +313,8 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
     if (swapping) retracted_swap.set(active_extruder, retracting);
   #endif
 
-  #ifdef TBOX_ADV_AUTORETRACT
+  #if ENABLED(TOYBOX_DEBUG_FWRETRACT)
     SERIAL_ECHOLNPGM("<< FWRetract::retract() retracting: ", AS_DIGIT(retracting));
-    // M209_report();
   #endif
   /* // debugging
         SERIAL_ECHOLNPGM("retracting ", AS_DIGIT(retracting));

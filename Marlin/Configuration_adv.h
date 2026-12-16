@@ -2823,6 +2823,11 @@
 // Alpha4 FWRETRACT block below. Enabled by test/004-tbox_adv_autoretract.ini; never enable for a board build.
 //#define TBOX_TEST_ALPHA4_FWRETRACT
 
+// Toybox: per-move serial debug output of the firmware-retraction code (fwretract.cpp, G0_G1, G2_G3).
+// Keep this off for printing: the host link is shared with M118 responses and the TX path blocks the
+// main loop when the buffer is full.
+//#define TOYBOX_DEBUG_FWRETRACT
+
 #if defined(ENV_ALPHA4) || defined(TBOX_TEST_ALPHA4_FWRETRACT)
 
   #define FWRETRACT

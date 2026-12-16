@@ -65,6 +65,8 @@
 #include <stdio.h>
 #include <thread>
 #include <atomic>
+#include <mutex>
+#include <string>
 #define TRACE(...) do { fprintf(stderr, "[fwretract-test] " __VA_ARGS__); fputc('\n', stderr); fflush(stderr); } while (0)
 
 namespace {
@@ -73,8 +75,9 @@ namespace {
 
   // The simulated serial port has a 128-byte TX ring buffer and write() spins when it is full.
   // Nothing drains it in the unit-test binary, so run a drainer thread (like HAL/LINUX/main.cpp does)
-  // and count the bytes so tests can measure how chatty a command is.
-  std::atomic<uint32_t> serial_tx_bytes{0};
+  // and capture the bytes so tests can measure how chatty a command is.
+  std::mutex serial_capture_mutex;
+  std::string serial_capture;
   void start_serial_drainer() {
     static bool started = false;
     if (started) return;
@@ -82,8 +85,10 @@ namespace {
     std::thread([]{
       for (;;) {
         for (std::size_t i = usb_serial.transmit_buffer.available(); i > 0; i--) {
-          fputc(usb_serial.transmit_buffer.read(), stderr);
-          ++serial_tx_bytes;
+          const char c = usb_serial.transmit_buffer.read();
+          fputc(c, stderr);
+          std::lock_guard<std::mutex> lock(serial_capture_mutex);
+          serial_capture.push_back(c);
         }
         std::this_thread::yield();
       }
@@ -204,13 +209,31 @@ namespace {
     return stepper_e_mm() - before;
   }
 
-  // Run one command and return how many bytes of serial output it generated.
-  uint32_t serial_bytes_for(const char *cmd) {
+  // Run one command and return the serial output it generated.
+  std::string serial_text_for(const char *cmd) {
     flush_serial();
-    const uint32_t before = serial_tx_bytes;
+    { std::lock_guard<std::mutex> lock(serial_capture_mutex); serial_capture.clear(); }
     gcode_run_sync(cmd);
     flush_serial();
-    return serial_tx_bytes - before;
+    std::lock_guard<std::mutex> lock(serial_capture_mutex);
+    return serial_capture;
+  }
+
+  // Bytes of serial output, not counting lines that belong to another subsystem's debug output
+  // (the planner's "Backwards E move:" / "Pure E move:" dumps are gated in the planner series).
+  uint32_t serial_bytes_for(const char *cmd) {
+    const std::string text = serial_text_for(cmd);
+    uint32_t bytes = 0;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+      std::size_t eol = text.find('\n', pos);
+      if (eol == std::string::npos) eol = text.size(); else ++eol;
+      const std::string line = text.substr(pos, eol - pos);
+      if (line.rfind("Backwards E move:", 0) != 0 && line.rfind("Pure E move:", 0) != 0) bytes += line.size();
+      pos = eol;
+    }
+    TRACE("serial for '%s': %u bytes counted (%u raw)", cmd, bytes, (unsigned)text.size());
+    return bytes;
   }
 
 } // namespace
@@ -259,6 +282,29 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
     gcode_run_sync("G1 E1 F2400");   // slicer recover (+1)
   }
   TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+}
+
+// Ordinary slicer retract / recover / extrude moves must not generate serial traffic: the host
+// link is shared with M118 responses and the TX path blocks the main loop when the buffer is full.
+MARLIN_TEST(fwretract, slicer_moves_are_serial_quiet) {
+  begin_fwretract_test();
+  gcode_run_sync("G1 X1 E1 F1200");
+  const uint32_t base = serial_bytes_for("G1 X2 F3000");          // plain travel: just the "ok" line
+  const uint32_t b1 = serial_bytes_for("G1 E0.6 F2400");           // slicer retract
+  const uint32_t b2 = serial_bytes_for("G1 E1 F2400");             // slicer recover
+  const uint32_t b3 = serial_bytes_for("G1 X3 E2 F1200");          // extrusion
+  #ifdef TBOX_ADV_AUTORETRACT
+    const uint32_t b4 = serial_bytes_for("G10");
+    const uint32_t b5 = serial_bytes_for("G11");
+  #else
+    const uint32_t b4 = base, b5 = base;
+  #endif
+  TRACE("serial bytes: travel(ok only)=%u retract=%u recover=%u extrude=%u G10=%u G11=%u", base, b1, b2, b3, b4, b5);
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(base, b1, "slicer retract produced serial output beyond 'ok'");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(base, b2, "slicer recover produced serial output beyond 'ok'");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(base, b3, "extrusion produced serial output beyond 'ok'");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(base, b4, "G10 produced serial output beyond 'ok'");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(base, b5, "G11 produced serial output beyond 'ok'");
 }
 
 #if SAVED_POSITIONS
