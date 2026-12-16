@@ -511,7 +511,37 @@ void FWRetract::M208_report() {
   }
 
   #ifdef TBOX_ADV_AUTORETRACT
+  /**
+   * Re-express the current retract state in the new mode's terms. Nothing moves here; the
+   * slicer's own recover (which is still coming in the G-code stream) is what has to come out
+   * right afterwards. retracted_amnt is the physical truth in every mode:
+   *   ADVANCED: retracted_amnt drives clamp_move()/G11; retracted[] mirrors it, current_retract
+   *             is only a planner offset.
+   *   NORMAL:   the slicer's recover becomes a G11, which recovers current_retract when
+   *             retracted[] is set -> current_retract := retracted_amnt.
+   *   OFF:      the slicer's recover is executed literally (track_change() will zero
+   *             retracted_amnt), so G10/G11 start fresh -> current_retract := 0, retracted[] := 0.
+   * sync_plan_position_e() only re-labels the planner coordinate (cp - current_retract).
+   */
   void FWRetract::set_autoretract_mode(const AutoRetractMode new_mode) {
+    if (new_mode != autoretract_mode) {
+      switch (new_mode) {
+        case AutoRetractMode::NORMAL:
+          current_retract[active_extruder] = retracted_amnt;
+          retracted.set(active_extruder, retracted_amnt != 0.0f);
+          sync_plan_position_e();
+          break;
+        case AutoRetractMode::OFF:
+          current_retract[active_extruder] = 0.0f;
+          retracted.clear(active_extruder);
+          sync_plan_position_e();
+          break;
+        case AutoRetractMode::ADVANCED:
+          retracted.set(active_extruder, retracted_amnt != 0.0f);
+          break;
+        default: break;
+      }
+    }
     autoretract_mode = new_mode;
     switch (new_mode) {
       case AutoRetractMode::OFF:
@@ -523,7 +553,6 @@ void FWRetract::M208_report() {
         SERIAL_ECHOLNPGM("Basic autoretract enabled");
         break;
       case AutoRetractMode::ADVANCED:
-        retracted[active_extruder] = retracted_amnt != 0.0f;
         autoretract_enabled = true;
         SERIAL_ECHOLNPGM("Advanced autoretract enabled");
         break;

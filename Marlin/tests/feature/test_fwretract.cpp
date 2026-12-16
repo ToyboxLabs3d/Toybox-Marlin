@@ -404,6 +404,108 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
     TEST_ASSERT_FLOAT_WITHIN(E_TOL, fwretract.settings.retract_length, d4);
   }
 
+  // ---- M209 mode switches while the slicer has the filament retracted. The slicer's own recover
+  // is still coming; after the switch it must physically happen exactly once in every mode.
+
+  // ADVANCED -> NORMAL: the recover becomes a G11 and must recover what is physically retracted.
+  MARLIN_TEST(fwretract_adv, switch_adv_to_normal_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // slicer retract 0.4 (ADVANCED, clamp_move)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    gcode_run_sync("M209 S1");                // -> NORMAL (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    gcode_run_sync("G1 E1 F2400");            // slicer recover
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+    const float d = physical_e_delta("G1 X2 E2 F1200");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+  // NORMAL -> ADVANCED: the converted G10 must be recovered by the slicer's clamp_move()'d recover.
+  MARLIN_TEST(fwretract_adv, switch_normal_to_adv_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S1");
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // slicer retract -> G10 (RETRACT_LENGTH)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - fwretract.settings.retract_length, stepper_e_mm());
+    gcode_run_sync("M209 S2");                // -> ADVANCED (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - fwretract.settings.retract_length, stepper_e_mm());
+    TEST_ASSERT_TRUE(fwretract.retracted[0]);
+    gcode_run_sync("G1 E1 F2400");            // slicer recover
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    const float d = physical_e_delta("G1 X2 E2 F1200");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+  // ADVANCED -> OFF: the slicer's recover is executed literally; nothing may be recovered at M209.
+  MARLIN_TEST(fwretract_adv, switch_adv_to_off_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // slicer retract 0.4 (ADVANCED)
+    gcode_run_sync("M209 S0");                // -> OFF (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    gcode_run_sync("G1 E1 F2400");            // slicer recover, literal
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+    const float d = physical_e_delta("G1 X2 E2 F1200");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+  // NORMAL -> OFF: the slicer's recover is literal and explicit G10/G11 start from a clean state.
+  MARLIN_TEST(fwretract_adv, switch_normal_to_off_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S1");
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // -> G10
+    gcode_run_sync("M209 S0");                // -> OFF (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - fwretract.settings.retract_length, stepper_e_mm());
+    gcode_run_sync("G1 E1 F2400");            // slicer recover, literal
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    const float d3 = physical_e_delta("G10");  // not stuck on a stale retracted[] flag
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, -fwretract.settings.retract_length, d3);
+    const float d4 = physical_e_delta("G11");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, fwretract.settings.retract_length, d4);
+  }
+
+  // OFF -> NORMAL: a literal slicer retract is known via retracted_amnt; the recover (now a G11)
+  // must recover it.
+  MARLIN_TEST(fwretract_adv, switch_off_to_normal_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S0");
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // literal retract 0.4
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    gcode_run_sync("M209 S1");                // -> NORMAL (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    gcode_run_sync("G1 E1 F2400");            // slicer recover -> G11
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+    const float d = physical_e_delta("G1 X2 E2 F1200");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+  // OFF -> ADVANCED: same, with the recover going through clamp_move().
+  MARLIN_TEST(fwretract_adv, switch_off_to_adv_while_retracted) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S0");
+    gcode_run_sync("G1 X1 E1 F1200");
+    const float base = stepper_e_mm();
+    gcode_run_sync("G1 E0.6 F2400");          // literal retract 0.4
+    gcode_run_sync("M209 S2");                // -> ADVANCED (no movement)
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - 0.4f, stepper_e_mm());
+    TEST_ASSERT_TRUE(fwretract.retracted[0]);
+    gcode_run_sync("G1 E1 F2400");            // slicer recover
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+    const float d = physical_e_delta("G1 X2 E2 F1200");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
   // M209 argument handling.
   MARLIN_TEST(fwretract_adv, m209_parsing) {
     begin_fwretract_test();
