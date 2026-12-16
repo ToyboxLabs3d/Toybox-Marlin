@@ -332,4 +332,28 @@ MARLIN_TEST(fastcmd, queue_clear_drops_injected_commands) {
   TEST_ASSERT_FALSE_MESSAGE(queue.has_commands_queued(), "injected command survived clear()");
 }
 
+//
+// R1-04: fast_cancel() turns the heaters off but left wait_for_heatup set, so an M190 R / M109
+// interrupted by the cancel kept waiting (bed cooling slope: minutes) and "fast-cancel-done"
+// was deferred until it gave up.
+//
+MARLIN_TEST(fastcmd, fast_cancel_clears_wait_for_heatup) {
+  reset_machine();
+  isr().armed = true;
+
+  wait_for_heatup = true;
+  #if HAS_RESUME_CONTINUE
+    wait_for_user = true;
+  #endif
+  fast_cancel();
+
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastCancel), static_cast<uint8_t>(get_move_stop_reason()));
+  TEST_ASSERT_FALSE_MESSAGE(wait_for_heatup, "fast_cancel() must release M109/M190 waits");
+  #if HAS_RESUME_CONTINUE
+    TEST_ASSERT_FALSE_MESSAGE(wait_for_user, "fast_cancel() must release M0/M1 waits");
+  #endif
+
+  reset_machine();
+}
+
 #endif // TOYBOX_FAST_CMDS

@@ -87,6 +87,13 @@ static void synchronize_or_force_stop() {
 void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
     set_move_stop_reason(MoveStopReason::FastCancel);
+    // Release any blocking wait (M109/M190 R, M0/M1, M226 ...) so the interrupted command unwinds
+    // and loop() can print "fast-cancel-done" promptly, the same way M108 does. M190 R with
+    // the heaters just turned off would otherwise wait for the bed's cooling slope (minutes).
+    wait_for_heatup = false;
+    #if HAS_RESUME_CONTINUE
+      wait_for_user = false;
+    #endif
     planner.decelerate_and_flush();
     clear_queue_and_serial();
     synchronize_or_force_stop();
