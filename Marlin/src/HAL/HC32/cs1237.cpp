@@ -9,10 +9,10 @@
 #include <library/inc/hc32f460_pwc.h>
 #include "dwt.h"
 
-#define CS1237_MINI_PLUSE_US         1 //91 //40      
-#define CS1237_RST_PLUSE_US         200//12000    
+#define CS1237_MINI_PLUSE_US         1 //91 //40
+#define CS1237_RST_PLUSE_US         200//12000
 
-#define CS1237_DOUT_OUTPUT  0x0    
+#define CS1237_DOUT_OUTPUT  0x0
 #define CS1237_DOUT_INTPUT  0x1
 
 #define CS1237_SCK_PORT     PortA
@@ -23,7 +23,7 @@
 #define CS1237_VREF                     4.89
 #define CS1237_GAIN                     128
 #define CS1237_ADC_BIT                  8388607
-#define CS1237_FIL                      0.9 
+#define CS1237_FIL                      0.9
 
 #define ZERO_TIMES                      1
 
@@ -53,7 +53,7 @@ static void st_timer_init(void) {
 static int delay_us(uint32_t us) {
     const uint32_t start = DWT->CYCCNT;
     const uint32_t cycles = uint32_t(uint64_t(us) * F_SYSTEM_CLOCK / MICROS_PER_SEC);
-    
+
     while ((DWT->CYCCNT - start) < cycles);
     return 0;
 }
@@ -65,7 +65,7 @@ static int delay_us(uint32_t us) {
 [[maybe_unused]] static int delay_ns(uint32_t ns) {
     const uint32_t start = DWT->CYCCNT;
     const uint32_t cycles = uint32_t(uint64_t(ns) * F_SYSTEM_CLOCK / NANOS_PER_SEC);
-    
+
     while ((DWT->CYCCNT - start) < cycles);
     return 0;
 }
@@ -98,7 +98,7 @@ int CS1237::_drdy_mode_set(uint8_t mode) {
     }else {
         _stcPortInit.enPinMode = Pin_Mode_In;
         PORT_Init(CS1237_DRDY_PORT, CS1237_DRDY_PIN, &_stcPortInit);
-    }    
+    }
     return 0;
 }
 
@@ -108,7 +108,7 @@ int CS1237::_drdy_write(uint8_t state) {
     }
     else{
         PORT_ResetBits(CS1237_DRDY_PORT, CS1237_DRDY_PIN);
-    }   
+    }
     return 0;
 }
 
@@ -135,7 +135,7 @@ void CS1237::func_init(void) {
     _config_init();
 }
 
-int32_t CS1237::_data_dir(int32_t input_data) 
+int32_t CS1237::_data_dir(int32_t input_data)
 {
     int32_t output_data;
 
@@ -164,9 +164,9 @@ void CS1237::set_zero() {
     // int32_t read_zero=0;
     // int32_t temp;
     // int32_t data_buf[ZERO_TIMES];
-    
+
     // read_zero=0;
-    
+
     // for (uint8_t i=0; i<ZERO_TIMES;i++) {
     //     temp = get_raw_data();
     //     while( temp == 0) {
@@ -179,7 +179,7 @@ void CS1237::set_zero() {
 
     //     read_zero += data_buf[j] / ZERO_TIMES;
     // }
-    
+
     // while(read_zero == 0) // 正常数值不应该为0 (Normal value should not be 0)
     // {
     //    read_zero =  get_raw_data();
@@ -235,7 +235,7 @@ static int32_t get_median_of_prev_values(const int32_t *prev_values) {
         }
         buffer[min_index] = buffer[sort_iter];
         buffer[sort_iter] = min_value;
-    }    
+    }
 
     return buffer[median_index];
 }
@@ -261,7 +261,7 @@ int32_t CS1237::get_current_value()
     }
 #endif
     const int32_t raw_data = (int32_t)(get_raw_data());
-    const int32_t deal_val = _data_deal(raw_data); 
+    const int32_t deal_val = _data_deal(raw_data);
     _prev_values[_prev_values_index] = deal_val;
     // SERIAL_ECHOLNPGM("CS1237: value: ", _prev_values[_prev_values_index]);
 
@@ -287,20 +287,37 @@ int32_t CS1237::get_current_value()
 void CS1237::_config_init() {
     _power_down();
 
-    // Toybox Alex: Why are we doing this twice?
-    dwt_delay_ms(100);
-    _write_config();
-    dwt_delay_ms(100);  
-    _write_config();
-    const uint8_t config = _read_config();
+    // // Toybox Alex: Why are we doing this twice?
+    // dwt_delay_ms(100);
+    // _write_config();
+    // dwt_delay_ms(100);
+    // _write_config();
+    // const uint8_t config = _read_config();
 
-    if(config != 0x3C){ // TODO (Toybox Alex): Get rid of this hardcoded magic value
+    // if(config != 0x3C){ // TODO (Toybox Alex): Get rid of this hardcoded magic value
+    //     _write_config();
+    // }
+
+    uint8_t attempts = 0;
+    while (true){
+        dwt_delay_ms(100);
         _write_config();
+        const uint8_t read_back_value = _read_config();
+        if(read_back_value == config_value) {
+            break;
+        }
+        attempts++;
+        SERIAL_ECHOLN("CS1237: Attempt ", attempts, " failed, read config value: ", read_back_value);
+        if(attempts >= 10) {
+            SERIAL_ECHOLN("CS1237: Failed to configure after 10 attempts");
+            break;
+        }
     }
-    
+
+
     _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
     set_threshold(CS1237_THRESHOLD);
-    _zero_val = INITIAL_ZERO_VALUE; // might already be pressing into the bed, 
+    _zero_val = INITIAL_ZERO_VALUE; // might already be pressing into the bed,
                                     // so we have to just guess here instead of reading from the sensor
 }
 
@@ -326,7 +343,7 @@ void CS1237::check_trigger_state()
 
     // Alex: Not sure what the point of this is. All real values are negative with much higher magnitude than 20.
     // I'm not sure what significance distance from zero has in this context.
-    if(abs(value) <20) {
+    if(abs(value) < 20) {
         SERIAL_ECHOLN("CS1237: value too small, ignoring. Value: ", value);
         return;
     }
@@ -340,8 +357,8 @@ void CS1237::check_trigger_state()
         _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
         return;
     }
-    _fake_probe_pin_state = (abs_diff >= _threshold) 
-                                ? FAKE_PROBE_PIN_TRIGGERED 
+    _fake_probe_pin_state = (abs_diff >= _threshold)
+                                ? FAKE_PROBE_PIN_TRIGGERED
                                 : FAKE_PROBE_PIN_NOT_TRIGGERED;
     if(_fake_probe_pin_state == FAKE_PROBE_PIN_TRIGGERED
         && prev_fake_pin_state != FAKE_PROBE_PIN_TRIGGERED
@@ -395,10 +412,10 @@ void CS1237::clear_trigger_state() {
  *  0x2c    //REF输出开启，输出640hz    PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 640Hz output, PGA=128 [effective 20-bit], channel A)
  *  0x3c    //REF输出开启，输出1280hz   PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 1280Hz output, PGA=128 [effective 20-bit], channel A)
 *************************************************************************/
-int CS1237::_write_config() {
 
-    uint8_t i;
-    uint8_t data = 0x2c;
+static constexpr uint8_t config_value = 0x2c;
+
+int CS1237::_write_config() {
 
     _build_data();
 
@@ -432,7 +449,8 @@ int CS1237::_write_config() {
     delay_us(CS1237_MINI_PLUSE_US);
 
     //第38~45个脉冲，写８位数据 (Pulses 38-45, write 8 bits of data)
-	for(i=0; i < 8; i++)
+    uint8_t data = config_value;
+	for(int i=0; i < 8; i++)
 	{
 		_sck_write(1);
 		delay_us(CS1237_MINI_PLUSE_US);
@@ -441,11 +459,11 @@ int CS1237::_write_config() {
 			_drdy_write(1);
 		else
 			_drdy_write(0);
-		
+
 		data <<= 1;
-		
+
 		_sck_write(0);
-		delay_us(CS1237_MINI_PLUSE_US);	
+		delay_us(CS1237_MINI_PLUSE_US);
 	}
 
     //第46个脉冲结束，并释放引脚 (End of pulse 46; release the pin)
@@ -455,7 +473,7 @@ int CS1237::_write_config() {
     delay_us(CS1237_MINI_PLUSE_US);
 
     _drdy_mode_set(CS1237_DOUT_OUTPUT);
-    _drdy_write(1);	
+    _drdy_write(1);
 
     return 0;
 }
@@ -504,18 +522,18 @@ uint8_t CS1237::_read_config() {
 		_sck_write(1);
 		delay_us(CS1237_MINI_PLUSE_US);
 		_sck_write(0);
-		delay_us(CS1237_MINI_PLUSE_US);	
+		delay_us(CS1237_MINI_PLUSE_US);
 
         data <<= 1;
         if(_drdy_read() == 1) {
           data++;
-        }	
+        }
     }
 
     _sck_write(1);
     delay_us(CS1237_MINI_PLUSE_US);
     _sck_write(0);
-    delay_us(CS1237_MINI_PLUSE_US);	
+    delay_us(CS1237_MINI_PLUSE_US);
 
     return data;
 }
@@ -564,7 +582,7 @@ uint32_t CS1237::get_raw_data() {
         if(bit_count > 2 && bit_count < 20) {
             return data;
         }
-        SERIAL_ECHOLNPGM("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);  
+        SERIAL_ECHOLNPGM("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);
     }
     SERIAL_ECHOLNPGM("CS1237: FAILED to read valid data after ", max_tries, " tries");
     return (1 << 23) - 1; // max possible positive value. data is a 24 bit signed value.
@@ -599,7 +617,7 @@ CS1237PollingEnabler::~CS1237PollingEnabler() {
     }
 
     if( _cs1237->_reasons_for_polling >= MAX_SIMULTANEOUS_POLLING_REASONS + 1
-        || _cs1237->_reasons_for_polling == 0) 
+        || _cs1237->_reasons_for_polling == 0)
     {
         // We shouldn't be here, unless there is a bug.
         if(_cs1237->_reasons_for_polling == 0) {
@@ -615,7 +633,7 @@ CS1237PollingEnabler::~CS1237PollingEnabler() {
 }
 
 
-CS1237 cs1237; 
+CS1237 cs1237;
 
 #endif // ENV_ALPHA4
 

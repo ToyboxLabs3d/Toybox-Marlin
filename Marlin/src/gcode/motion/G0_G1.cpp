@@ -151,11 +151,11 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
 
   const bool safe_mode = parser.seen('S'); // don't move if not homed, clamp to safe range (no grinding)
   const char axes[] = { 'X', 'Y', 'Z'}; // indecies have to match the rest of this program
-  const char min_move_flags[] = { 'L', 'M', 'N'}; // minimum move deltas (can be positive or negative), will override the X,Y,Z flags if needed.
+  const char min_delta_flags[] = { 'L', 'M', 'N'}; // minimum move deltas (can be positive or negative), will override the X,Y,Z flags if needed.
   const char min_pos_flags[] = { 'P', 'Q', 'R'}; // minimum absolute positions, will override the X,Y,Z flags if needed.
 
   for (uint8_t i = 0; i < COUNT(axes); i++) {
-    const bool seen_min_delta_pos = parser.seenval(min_move_flags[i]);
+    const bool seen_min_delta_pos = parser.seenval(min_delta_flags[i]);
     const bool seen_min_abs_pos = parser.seenval(min_pos_flags[i]);
     if(!seen_min_delta_pos && !seen_min_abs_pos && !parser.seen(axes[i])) {
       continue;
@@ -166,7 +166,7 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     }
     bool force_considered_safe = false;
     if (seen_min_delta_pos){
-      const float min_move = parser.linearval(min_move_flags[i]); // min move value ie: L, M, or N (relative)
+      const float min_move = parser.linearval(min_delta_flags[i]); // min move value ie: L, M, or N (relative)
 
       // destination previously intted according to X/Y/Z values and current abs/rel positioning mode
       if ((min_move > 0.0f && (destination[i] - current_position[i]) < min_move)
@@ -180,7 +180,10 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
       }else{
         if ((AxisEnum) i == Z_AXIS){
           destination[i] = _MAX(destination[i], _MIN(current_position[i], min_pos) );
-          force_considered_safe = true;
+          if(safe_mode){
+            force_considered_safe = true;
+            SERIAL_ECHOLNPGM("warning: G0/G1 safe mode overridden for Z axis");
+          }
         } else {
           destination[i] = _MAX(destination[i], current_position[i] + min_pos);
         }

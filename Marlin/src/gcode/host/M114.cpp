@@ -111,7 +111,7 @@
 
     TERN_(FULL_REPORT_TO_HOST_FEATURE, report_current_grblstate_moving());
 
-    // Toybox extra details
+    // --- Toybox extra details ----
     SERIAL_ECHOLNPGM("z min trusted: ", z_min_trusted);
 
     const char axes[] = { 'X', 'Y', 'Z'}; // indecies have to match the rest of this program
@@ -121,12 +121,21 @@
       SERIAL_ECHOPGM(" ", C(axes[i]), ":", axis_is_trusted((AxisEnum)i));
     }
     SERIAL_ECHOLNPGM("");
-    
+
     SERIAL_ECHOPGM("Homed (ever):");
     for (uint8_t i = 0; i < COUNT(axes); i++){
       SERIAL_ECHOPGM(" ", C(axes[i]), ":", axis_was_homed((AxisEnum)i));
     }
     SERIAL_ECHOLNPGM("");
+
+    #if ENABLED(FWRETRACT)
+      delay(10);
+      fwretract.M207_report();
+      delay(10);
+      fwretract.M208_report();
+      delay(10);
+      fwretract.M209_report();
+    #endif
   }
 
 #endif // M114_DETAIL

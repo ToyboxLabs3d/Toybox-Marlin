@@ -60,12 +60,12 @@ fwretract_settings_t FWRetract::settings;             // M207 S F Z W, M208 S F 
 #endif
 
 #ifdef TBOX_ADV_AUTORETRACT
-  float FWRetract::retracted_amnt = 0.0f;           
-  AutoRetractMode FWRetract::autoretract_mode = 
+  float FWRetract::retracted_amnt = 0.0f;
+  AutoRetractMode FWRetract::autoretract_mode =
   #ifdef TBOX_ADV_AUTORETRACT_ON_DEFAULT
     AutoRetractMode::ADVANCED;
   #else
-    AutoRetractMode::OFF; 
+    AutoRetractMode::OFF;
   #endif
 #endif
 
@@ -120,25 +120,25 @@ void FWRetract::reset() {
  *
  * Note: Auto-retract will apply the set Z hop in addition to any Z hop
  *       included in the G-code. Use M207 Z0 to to prevent double hop.
- * 
+ *
  * Toybox Alex: In advanced autoretract mode, this is only called from G10/G11.
- * In advanced autoretract mode, moves are possibly skipped based on current 
+ * In advanced autoretract mode, moves are possibly skipped based on current
  * retracted_amnt, or clamped.
- * 
- * If advanced autoretract is not enabled, this does the same thing as before, 
+ *
+ * If advanced autoretract is not enabled, this does the same thing as before,
  * except the retracted_amnt is still tracked, and the retracted[active_extruder]
  * flag will still have been possibly set from when we were in advanced autoretract mode.
- * 
+ *
  */
-void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/)) 
+void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 {
-  // SERIAL_ECHOLNPGM(">> FWRetract::retract() retracting: ", AS_DIGIT(retracting), 
-  // " retracted_amnt: ", retracted_amnt, 
-  // " current_retract[active_extruder]: ", current_retract[active_extruder], 
+  // SERIAL_ECHOLNPGM(">> FWRetract::retract() retracting: ", AS_DIGIT(retracting),
+  // " retracted_amnt: ", retracted_amnt,
+  // " current_retract[active_extruder]: ", current_retract[active_extruder],
   // " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
 
   #ifdef TBOX_ADV_AUTORETRACT
-    bool next_retracted_state = retracting; 
+    bool next_retracted_state = retracting;
     float delta_retracted_amnt = 0.0f;
 
     if(autoretract_mode == AutoRetractMode::ADVANCED) {
@@ -170,9 +170,9 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
       if (delta_retracted_amnt < 0.0001f && delta_retracted_amnt > -0.0001f) {
         retracted[active_extruder] = next_retracted_state;
         // SERIAL_ECHOLNPGM("delta_retracted_amnt is 0.0f ");
-        // SERIAL_ECHOLNPGM("<< FWRetract::retract() retracting: ", AS_DIGIT(retracting), 
-        //     " retracted_amnt: ", retracted_amnt, 
-        //     " current_retract[active_extruder]: ", current_retract[active_extruder], 
+        // SERIAL_ECHOLNPGM("<< FWRetract::retract() retracting: ", AS_DIGIT(retracting),
+        //     " retracted_amnt: ", retracted_amnt,
+        //     " current_retract[active_extruder]: ", current_retract[active_extruder],
         //     " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
         return;
       }
@@ -184,7 +184,7 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
     if (retracted[active_extruder] == retracting){
       // SERIAL_ECHOLNPGM("retracted[active_extruder] == retracting. ignoring.");
       return;
-    } 
+    }
   }
 
   #if HAS_MULTI_EXTRUDER
@@ -264,13 +264,13 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
       sync_plan_position_e();                       // Sync the planner position so the extra amount is recovered
     }
 
-    #ifdef TBOX_ADV_AUTORETRACT 
+    #ifdef TBOX_ADV_AUTORETRACT
       current_retract[active_extruder] += delta_retracted_amnt;
     #else
       current_retract[active_extruder] = 0;
     #endif
 
-      prepare_internal_move_to_destination(                 
+      prepare_internal_move_to_destination(
         MUL_TERN(RETRACT_SYNC_MIXING, swapping ? settings.swap_retract_recover_feedrate_mm_s : settings.retract_recover_feedrate_mm_s, MIXING_STEPPERS)
       );
   }
@@ -279,14 +279,14 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 
 
 
-  
+
   #ifdef TBOX_ADV_AUTORETRACT
     if(in_advanced_autoretract_mode()){
-      retracted[active_extruder] = next_retracted_state;   
+      retracted[active_extruder] = next_retracted_state;
     }else
   #endif
   {
-    retracted.set(active_extruder, retracting);           
+    retracted.set(active_extruder, retracting);
   }
   // If swap retract/recover update the retracted_swap flag too
   #if HAS_MULTI_EXTRUDER
@@ -318,22 +318,22 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 /**
  * Toybox Alex:
  * Limit emoves in both directions.
- * 
+ *
  * Only called in advanced autoretract mode.
- * 
+ *
  * Called from G0/G1 for all E-only moves, and from G0/G1/G2/G3 for all backwards E moves.
- * 
- * Fucks with current_position.e to fake out the planner and make it think it's in a 
+ *
+ * Fucks with current_position.e to fake out the planner and make it think it's in a
  * different position so it moves a different amount. The actual move will still happen at
  * the same time as everything else from G0/G1/G2/G3, so the caller will still have to
  * go through that procedure.
- * 
+ *
  * Updates the retracted_amnt and the retracted[active_extruder] flag to keep track of the
  * current state.
  */
 void FWRetract::clamp_move(){
-    // SERIAL_ECHOLNPGM(">> FWRetract::clamp_move()   retracted_amnt: ", retracted_amnt, 
-    //   " current_retract[active_extruder]: ", current_retract[active_extruder], 
+    // SERIAL_ECHOLNPGM(">> FWRetract::clamp_move()   retracted_amnt: ", retracted_amnt,
+    //   " current_retract[active_extruder]: ", current_retract[active_extruder],
     //   " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
     if(!in_advanced_autoretract_mode()){
       SERIAL_ECHOLNPGM("ERROR: clamp_move() called but not in advanced autoretract mode -----------------------------------");
@@ -345,12 +345,12 @@ void FWRetract::clamp_move(){
     const float start_retracted_amnt = retracted_amnt;
     float delta_retracted_amnt = e_retraction;
 
-    // Toybox Alex: retracted_amnt might be greater than TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH 
-    // if there were moves when we were not in advanced autoretract mode. retracted_amnt should never be 
-    // less than zero though. 
+    // Toybox Alex: retracted_amnt might be greater than TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH
+    // if there were moves when we were not in advanced autoretract mode. retracted_amnt should never be
+    // less than zero though.
     if(retracted_amnt >= TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH && e_retraction > 0.0f){
-        SERIAL_ECHOLNPGM("clamp_move() retracting but already beyond max permitted. ignoring.");
-        delta_retracted_amnt = 0.0f;
+      SERIAL_ECHOLNPGM("clamp_move() retracting but already beyond max permitted. ignoring.");
+      delta_retracted_amnt = 0.0f;
     } else {
       retracted_amnt = constrain(retracted_amnt + e_retraction, 0.0f, TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH);
       delta_retracted_amnt = retracted_amnt - start_retracted_amnt;
@@ -366,8 +366,8 @@ void FWRetract::clamp_move(){
       retracted_amnt = 0.0f; // rounding error fix
     }
 
-    // SERIAL_ECHOLNPGM("<< FWRetract::clamp_move()   retracted_amnt: ", retracted_amnt, 
-    //   " current_retract[active_extruder]: ", current_retract[active_extruder], 
+    // SERIAL_ECHOLNPGM("<< FWRetract::clamp_move()   retracted_amnt: ", retracted_amnt,
+    //   " current_retract[active_extruder]: ", current_retract[active_extruder],
     //   " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
 }
 
@@ -375,15 +375,15 @@ void FWRetract::clamp_move(){
  * Toybox Alex:
  * Track the change in retracted_amnt.
  * If we're in advanced autoretract mode, update the retracted[active_extruder] flag.
- * 
+ *
  * Called for all E moves that weren't handled by another FWRetract function.
- * 
+ *
  */
 void FWRetract::track_change(const float e_move){
 
     // SERIAL_ECHOLNPGM(">> FWRetract::track_change() e_move: ", e_move,
-    //   " retracted_amnt: ", retracted_amnt, 
-    //   " current_retract[active_extruder]: ", current_retract[active_extruder], 
+    //   " retracted_amnt: ", retracted_amnt,
+    //   " current_retract[active_extruder]: ", current_retract[active_extruder],
     //   " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
 
   retracted_amnt = constrain(retracted_amnt - e_move, 0.0f, TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED);
@@ -392,12 +392,12 @@ void FWRetract::track_change(const float e_move){
     retracted_amnt = 0.0f; // rounding error fix
   }
   if(in_advanced_autoretract_mode()){
-    retracted[active_extruder] = retracted_amnt != 0.0f;    
+    retracted[active_extruder] = retracted_amnt != 0.0f;
   }
 
   // SERIAL_ECHOLNPGM("<< FWRetract::track_change() e_move: ", e_move,
-  // " retracted_amnt: ", retracted_amnt, 
-  // " current_retract[active_extruder]: ", current_retract[active_extruder], 
+  // " retracted_amnt: ", retracted_amnt,
+  // " current_retract[active_extruder]: ", current_retract[active_extruder],
   // " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
 }
 
@@ -486,7 +486,7 @@ void FWRetract::M208_report() {
       #else
         enable_autoretract(parser.value_bool());
       #endif
-    }   
+    }
   }
 
   #ifdef TBOX_ADV_AUTORETRACT
