@@ -158,9 +158,12 @@ void GcodeSuite::G61(int16_t slot/*=-1*/) {
 
   #if HAS_EXTRUDERS
     if (parser.seen('E')) {
-      epos += parser.value_axis_units(E_AXIS);
+      const float e_offset = parser.value_axis_units(E_AXIS);
+      epos += e_offset;
       DEBUG_ECHOPGM(" E", epos);
-      SYNC_E(epos, stored_planner_e_position_mm[slot]);
+      // The offset shifts the E coordinate without moving: planner and motion must shift together,
+      // otherwise the next E move physically extrudes the offset on top of what the G-code asks for.
+      SYNC_E(epos, stored_planner_e_position_mm[slot] + e_offset);
     }
   #endif
 

@@ -261,6 +261,24 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
   TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
 }
 
+#if SAVED_POSITIONS
+
+  // G61 E<offset> must apply the offset to the planner too, so the next E move extrudes exactly
+  // what the G-code asks for (upstream semantics: SYNC_E sets motion and planner to the same value).
+  MARLIN_TEST(fwretract, g61_e_offset_is_applied_to_planner) {
+    begin_fwretract_test();
+    gcode_run_sync("G1 X5 E10 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 10.0f, stepper_e_mm());
+    gcode_run_sync("G60 S0");
+    gcode_run_sync("G61 S0 E5");                        // E := 15 without moving
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 15.0f, current_position.e);
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 10.0f, stepper_e_mm());
+    const float d = physical_e_delta("G1 X6 E16 F2400"); // logical delta is +1
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+#endif // SAVED_POSITIONS
+
 //
 // ---- TBOX_ADV_AUTORETRACT (Alpha4) -------------------------------------------------------
 //
