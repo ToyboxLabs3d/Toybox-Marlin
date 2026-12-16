@@ -266,6 +266,21 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
 //
 #ifdef TBOX_ADV_AUTORETRACT
 
+  // ADVANCED: an E-only retract inside the permitted window is passed through unchanged and
+  // retracted[] follows retracted_amnt (it is read by NORMAL mode, pause.cpp, tool_change...).
+  MARLIN_TEST(fwretract_adv, g1_retract_within_limit) {
+    begin_fwretract_test();
+    TEST_ASSERT_TRUE(fwretract.in_advanced_autoretract_mode());
+    const float d1 = physical_e_delta("G1 E-0.4 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, -0.4f, d1);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.4f, fwretract.get_retracted_amnt());
+    TEST_ASSERT_TRUE_MESSAGE(fwretract.retracted[0], "retracted[] must follow retracted_amnt after clamp_move()");
+    const float d2 = physical_e_delta("G1 E0 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 0.4f, d2);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+    TEST_ASSERT_FALSE(fwretract.retracted[0]);
+  }
+
   // ADVANCED is designed for the print itself: every E-only move is assumed to be a slicer
   // retract/recover, so an E-only *extrusion* while nothing is retracted is treated as a recover
   // of nothing and hidden. Filament loads / purges must be done in NORMAL or OFF mode.

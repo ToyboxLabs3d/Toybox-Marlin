@@ -159,6 +159,7 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 
       if(retracting && retracted_amnt >= TBOX_MAX_PERMITTED_RETRACT_MM){
         SERIAL_ECHOLNPGM("Retracted amount super high, pressumably we got into this state while advance-autoretract was off.");
+        retracted[active_extruder] = true;
         return;
       }
       retracted_amnt -= attempted_e_move;
@@ -384,6 +385,7 @@ void FWRetract::clamp_move(){
     if(retracted_amnt < 0.00001f && retracted_amnt > -0.00001f){
       retracted_amnt = 0.0f; // rounding error fix
     }
+    retracted[active_extruder] = retracted_amnt != 0.0f;
 
     // SERIAL_ECHOLNPGM("<< FWRetract::clamp_move()   retracted_amnt: ", retracted_amnt,
     //   " current_retract[active_extruder]: ", current_retract[active_extruder],
