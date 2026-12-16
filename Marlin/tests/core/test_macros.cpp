@@ -21,6 +21,7 @@
  */
 
 #include "../test/unit_tests.h"
+#include <vector>
 #include <src/core/macros.h>
 
 // These represent enabled and disabled configuration options for testing.

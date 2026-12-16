@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../inc/MarlinConfig.h"
+
 #if ENABLED(TOYBOX_FAST_CMDS)
 
 void fast_cancel();

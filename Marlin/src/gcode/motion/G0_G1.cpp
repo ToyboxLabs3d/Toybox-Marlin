@@ -176,13 +176,13 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     }else if (seen_min_abs_pos) {
       const float min_pos = parser.linearval(min_pos_flags[i]); // min abs pos value ie: P, Q, or R
       if(axis_is_trusted((AxisEnum)i)){
-        destination[i] = max(destination[i], min_pos);
+        destination[i] = _MAX(destination[i], min_pos);
       }else{
         if ((AxisEnum) i == Z_AXIS){
-          destination[i] = max(destination[i], min(current_position[i], min_pos) );
+          destination[i] = _MAX(destination[i], _MIN(current_position[i], min_pos) );
           force_considered_safe = true;
         } else {
-          destination[i] = max(destination[i], current_position[i] + min_pos);
+          destination[i] = _MAX(destination[i], current_position[i] + min_pos);
         }
       }
     }
