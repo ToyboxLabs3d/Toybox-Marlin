@@ -34,7 +34,13 @@
 
 #define INITIAL_ZERO_VALUE (-1351)
 
-// CS1237 config register: REF on, 640 Hz, PGA 128, channel A (table above _write_config()).
+/************************************************************************
+ *  0x5c    //REF输出关闭，输出40hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF off, 40Hz output, PGA=128 [effective 20-bit], channel A)
+ *  0x4c    //REF输出关闭，输出10hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF off, 10Hz output, PGA=128 [effective 20-bit], channel A)
+ *  0x1c    //REF输出开启，输出40hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 40Hz output, PGA=128 [effective 20-bit], channel A)
+ *  0x2c    //REF输出开启，输出640hz    PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 640Hz output, PGA=128 [effective 20-bit], channel A)
+ *  0x3c    //REF输出开启，输出1280hz   PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 1280Hz output, PGA=128 [effective 20-bit], channel A)
+*************************************************************************/
 static constexpr uint8_t config_value = 0x2c;
 
 #define NEG_SPIKE_LOG_INTERVAL_MS 500
@@ -133,10 +139,29 @@ int CS1237::_sck_write(uint8_t state) {
 
     if(state)
         PORT_SetBits(CS1237_SCK_PORT, CS1237_SCK_PIN);
-    else
+    else if(!_test_power_down)   // M10014 S1: keep SCLK high so the chip stays in power-down
         PORT_ResetBits(CS1237_SCK_PORT, CS1237_SCK_PIN);
 
     return 0;
+}
+
+void CS1237::set_test_power_down(const bool on) {
+    if(on == _test_power_down) return;
+    if(on) {
+        // SCLK high for > 100 us puts the CS1237 into power-down; DRDY/DOUT stays high from then on,
+        // so every _wait_drdy_ready() times out exactly like a dead or disconnected sensor.
+        _test_power_down = true;
+        _sck_write(1);
+        delay_us(CS1237_RST_PLUSE_US);
+        SERIAL_ECHOLNPGM("CS1237: TEST power-down armed (SCLK held high). G30/G29 must now fail safe. M10014 S0 to release.");
+    }
+    else {
+        _test_power_down = false;
+        _config_init();              // reset pulse + write/verify config, as at boot
+        _sensor_fault = false;
+        _last_raw_read_failed = false;
+        SERIAL_ECHOLNPGM("CS1237: TEST power-down released, sensor re-initialised");
+    }
 }
 
 // Zero-initialised storage would read TRIGGERED with Z_MIN_PROBE_ENDSTOP_HIT_STATE LOW
@@ -320,17 +345,6 @@ int32_t CS1237::get_current_value()
 void CS1237::_config_init() {
     _power_down();
 
-    // // Toybox Alex: Why are we doing this twice?
-    // dwt_delay_ms(100);
-    // _write_config();
-    // dwt_delay_ms(100);
-    // _write_config();
-    // const uint8_t config = _read_config();
-
-    // if(config != 0x3C){ // TODO (Toybox Alex): Get rid of this hardcoded magic value
-    //     _write_config();
-    // }
-
     uint8_t attempts = 0;
     while (true){
         dwt_delay_ms(100);
@@ -460,13 +474,6 @@ void CS1237::clear_trigger_state() {
     return true; // Ready
 }
 
-/************************************************************************
- *  0x5c    //REF输出关闭，输出40hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF off, 40Hz output, PGA=128 [effective 20-bit], channel A)
- *  0x4c    //REF输出关闭，输出10hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF off, 10Hz output, PGA=128 [effective 20-bit], channel A)
- *  0x1c    //REF输出开启，输出40hz     PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 40Hz output, PGA=128 [effective 20-bit], channel A)
- *  0x2c    //REF输出开启，输出640hz    PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 640Hz output, PGA=128 [effective 20-bit], channel A)
- *  0x3c    //REF输出开启，输出1280hz   PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 1280Hz output, PGA=128 [effective 20-bit], channel A)
-*************************************************************************/
 
 int CS1237::_write_config() {
 
@@ -528,7 +535,7 @@ uint8_t CS1237::_read_config() {
 
     _build_data();
 
-    bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
+    const bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
     if(!success) {
         SERIAL_ECHOLNPGM("Error: CS1237 DRDY not ready within timeout during config read");
         return -1; // DRDY not ready within timeout
@@ -583,9 +590,9 @@ uint8_t CS1237::_read_config() {
 }
 
 uint32_t CS1237::get_raw_data() {
-    const int max_tries = 5;
+    constexpr int max_tries = 5;
 
-    for(int try_num=0; try_num < max_tries; try_num++) {
+    for(int try_num = 0; try_num < max_tries; try_num++) {
         uint32_t data = 0x0;
 
         _build_data();
@@ -597,7 +604,6 @@ uint32_t CS1237::get_raw_data() {
             return -1; // DRDY not ready within timeout
         }
 
-        // CRITICAL_SECTION_START();
         // 获取24位有效转换 (Read 24-bit valid conversion)
         for (int i=0; i<24; i++) {
             _sck_write(1);
@@ -617,7 +623,6 @@ uint32_t CS1237::get_raw_data() {
             _sck_write(0);
             delay_us(CS1237_MINI_PLUSE_US);
         }
-        // CRITICAL_SECTION_END();
 
         _drdy_mode_set(CS1237_DOUT_INTPUT);
 
@@ -628,7 +633,11 @@ uint32_t CS1237::get_raw_data() {
             _last_raw_read_failed = false;
             return data;
         }
-        SERIAL_ECHOLNPGM("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);
+        if(try_num >= 3){
+            SERIAL_ECHOLNPGM("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);
+        } else {
+            CS1237_DEBUG_ECHOLN("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);
+        }
     }
     SERIAL_ECHOLNPGM("CS1237: FAILED to read valid data after ", max_tries, " tries");
     _last_raw_read_failed = true;

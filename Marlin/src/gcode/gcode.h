@@ -1344,6 +1344,7 @@ private:
    static void M10010();
    static void M10011();
    static void M10012();
+   static void M10014();
    #endif
    #ifdef TOYBOX_PROBE_FUDGING
    static void M10013();

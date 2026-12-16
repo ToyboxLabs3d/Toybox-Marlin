@@ -41,6 +41,12 @@ public:
     // probe pin then reads TRIGGERED (fail-safe) until a call with only good samples.
     bool sensor_fault() const { return _sensor_fault; }
 
+    // Service/test hook (M10014): hold the chip in power-down so DRDY genuinely never falls,
+    // which exercises the real sensor-fault path (G30/G29 must abort, Z becomes untrusted)
+    // without touching the PCB. Disarming re-runs the normal reset + config sequence.
+    void set_test_power_down(const bool on);
+    bool test_power_down() const { return _test_power_down; }
+
 private:
     int _drdy_mode_set(uint8_t);
     int _gpio_init();
@@ -62,6 +68,7 @@ private:
     int32_t _threshold;
     uint8_t _fake_probe_pin_state;
     bool _sensor_fault = false;
+    bool _test_power_down = false;   // M10014 S1: SCLK is held high, _sck_write(0) is suppressed
     bool _last_raw_read_failed = false;
 
     stc_port_init_t _stcPortInit;
