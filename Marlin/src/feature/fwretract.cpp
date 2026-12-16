@@ -222,15 +222,10 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
     SERIAL_ECHOLNPGM("current_hop ", current_hop);
   //*/
 
-  #ifdef TBOX_ADV_AUTORETRACT
-    if(!in_advanced_autoretract_mode()){
-      delta_retracted_amnt = TERN1(RETRACT_SYNC_MIXING, (MIXING_STEPPERS))
-      * (swapping ? settings.swap_retract_length : settings.retract_length);
-    }
-  #else
-    const float base_retract = TERN1(RETRACT_SYNC_MIXING, (MIXING_STEPPERS))
-                  * (swapping ? settings.swap_retract_length : settings.retract_length);
-  #endif
+  // NORMAL/OFF (and builds without TBOX_ADV_AUTORETRACT): plain Marlin semantics,
+  // current_retract is set to the full retract length on G10 and back to 0 on G11.
+  const float base_retract = TERN1(RETRACT_SYNC_MIXING, (MIXING_STEPPERS))
+                * (swapping ? settings.swap_retract_length : settings.retract_length);
   // The current position will be the destination for E and Z moves
   destination = current_position;
 
@@ -243,7 +238,14 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
   if (retracting) {
     // Retract by moving from a faux E position back to the current E position
     #ifdef TBOX_ADV_AUTORETRACT
-      current_retract[active_extruder] += delta_retracted_amnt;
+      if (in_advanced_autoretract_mode()) {
+        current_retract[active_extruder] += delta_retracted_amnt;
+      }
+      else {
+        current_retract[active_extruder] = base_retract;
+        // keep the physical-retraction tracker in step so a later M209 S2 starts from the truth
+        retracted_amnt = _MIN(retracted_amnt + base_retract, TBOX_MAX_CONSIDERED_RETRACTED_MM);
+      }
     #else
       current_retract[active_extruder] = base_retract;
     #endif
@@ -274,7 +276,15 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
     }
 
     #ifdef TBOX_ADV_AUTORETRACT
-      current_retract[active_extruder] += delta_retracted_amnt;
+      if (in_advanced_autoretract_mode()) {
+        current_retract[active_extruder] += delta_retracted_amnt;   // negative here
+      }
+      else {
+        // Recover what the G10 retracted. (This used to add +retract_length again, so every
+        // G11 / converted recover in NORMAL or OFF mode retracted a second time.)
+        retracted_amnt = _MAX(0.0f, retracted_amnt - current_retract[active_extruder]);
+        current_retract[active_extruder] = 0;
+      }
     #else
       current_retract[active_extruder] = 0;
     #endif

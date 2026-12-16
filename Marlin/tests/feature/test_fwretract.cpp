@@ -232,6 +232,35 @@ MARLIN_TEST(fwretract, g10_g11_roundtrip_default_mode) {
   TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.current_retract[0]);
 }
 
+// M209 S1 (NORMAL auto-retract): a slicer E-only retract/recover pair is converted to G10/G11
+// and must net to zero physical E movement.
+MARLIN_TEST(fwretract, normal_autoretract_g1_roundtrip) {
+  begin_fwretract_test();
+  gcode_run_sync("M209 S1");
+  TEST_ASSERT_TRUE(fwretract.autoretract_enabled);
+  const float d1 = physical_e_delta("G1 E-1 F2400");
+  TEST_ASSERT_FLOAT_WITHIN(E_TOL, -fwretract.settings.retract_length, d1);
+  const float d2 = physical_e_delta("G1 E0 F2400");
+  TEST_ASSERT_FLOAT_WITHIN(E_TOL, fwretract.settings.retract_length, d2);
+  TEST_ASSERT_FLOAT_WITHIN(E_TOL, 0.0f, stepper_e_mm());
+  // And a following extrusion must move by exactly the slicer's delta
+  const float d3 = physical_e_delta("G1 X5 E1 F1200");
+  TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d3);
+}
+
+// Repeated NORMAL-mode retract/recover pairs must not drift.
+MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
+  begin_fwretract_test();
+  gcode_run_sync("M209 S1");
+  gcode_run_sync("G1 X1 E1 F1200");
+  const float base = stepper_e_mm();
+  for (uint8_t i = 0; i < 3; ++i) {
+    gcode_run_sync("G1 E0 F2400");   // slicer retract (-1)
+    gcode_run_sync("G1 E1 F2400");   // slicer recover (+1)
+  }
+  TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+}
+
 //
 // ---- TBOX_ADV_AUTORETRACT (Alpha4) -------------------------------------------------------
 //
@@ -328,6 +357,36 @@ MARLIN_TEST(fwretract, g10_g11_roundtrip_default_mode) {
     TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
     const float d = physical_e_delta("G1 X2 E2 F1200");
     TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
+  // NORMAL (M209 S1) with TBOX_ADV_AUTORETRACT compiled in: G10 then G11 must net to zero.
+  MARLIN_TEST(fwretract_adv, normal_mode_g10_g11_roundtrip) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S1");
+    TEST_ASSERT_FALSE(fwretract.in_advanced_autoretract_mode());
+    const float d1 = physical_e_delta("G10");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, -fwretract.settings.retract_length, d1);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, fwretract.settings.retract_length, fwretract.get_retracted_amnt());
+    const float d2 = physical_e_delta("G11");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, fwretract.settings.retract_length, d2);
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 0.0f, stepper_e_mm());
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.current_retract[0]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+  }
+
+  // OFF (M209 S0): slicer E moves pass through untouched, explicit G10/G11 still work.
+  MARLIN_TEST(fwretract_adv, off_mode_passthrough_and_g10_g11) {
+    begin_fwretract_test();
+    gcode_run_sync("M209 S0");
+    TEST_ASSERT_FALSE(fwretract.autoretract_enabled);
+    const float d1 = physical_e_delta("G1 E-3 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, -3.0f, d1);
+    const float d2 = physical_e_delta("G1 E0 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 3.0f, d2);
+    const float d3 = physical_e_delta("G10");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, -fwretract.settings.retract_length, d3);
+    const float d4 = physical_e_delta("G11");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, fwretract.settings.retract_length, d4);
   }
 
   // M209 argument handling.
