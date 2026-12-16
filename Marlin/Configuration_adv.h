@@ -2828,8 +2828,8 @@
     // Toybox Advanced Auto-retract
     #define TBOX_ADV_AUTORETRACT
     #if ENABLED(TBOX_ADV_AUTORETRACT)
-      #define TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH 1.4
-      #define TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED 3.0
+      #define TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH 1.4f
+      #define TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED 3.0f
       #define TBOX_ADV_AUTORETRACT_ON_DEFAULT
     #endif  
     #if ENABLED(FWRETRACT_AUTORETRACT)
@@ -2838,7 +2838,7 @@
     #endif
 
     // Toybox Alex: This is the same value as what we use for slicing for the A4. The A3 is sliced with a 1mm retract. 
-    #define RETRACT_LENGTH               0.4  // (mm) Default retract length (positive value)
+    #define RETRACT_LENGTH               0.4f // (mm) Default retract length (positive value)
 
     #define RETRACT_LENGTH_SWAP          13   // (mm) Default swap retract length (positive value)
     #define RETRACT_FEEDRATE             45   // (mm/s) Default feedrate for retracting
