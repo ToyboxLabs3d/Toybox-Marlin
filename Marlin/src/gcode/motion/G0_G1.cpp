@@ -152,7 +152,7 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
 
   // -- Toybox Alex: min move and safe move feature
 
-  const bool safe_mode = parser.seen('S'); // don't move if not homed, clamp to safe range (no grinding)
+  const bool safe_mode = parser.boolval('S'); // don't move if not homed, clamp to safe range (no grinding). S / S1 = on, S0 = off
   const char axes[] = { 'X', 'Y', 'Z'}; // indecies have to match the rest of this program
   const char min_delta_flags[] = { 'L', 'M', 'N'}; // minimum move deltas (can be positive or negative), will override the X,Y,Z flags if needed.
   const char min_pos_flags[] = { 'P', 'Q', 'R'}; // minimum absolute positions, will override the X,Y,Z flags if needed.

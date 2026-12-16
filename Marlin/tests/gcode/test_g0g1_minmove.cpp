@@ -244,3 +244,16 @@ MARLIN_TEST(g0g1_minmove, conflicting_flags_do_not_move_axis) {
   run_gcode("G1 X10 L5 P5");                            // trusted, no S: still unmoved
   TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);
 }
+
+// S is a flag parameter: "S" and "S1" enable safe mode, "S0" disables it.
+MARLIN_TEST(g0g1_minmove, S0_does_not_enable_safe_mode) {
+  motion_setup(0, 0, 0);
+  set_axis_untrusted(X_AXIS);
+  run_gcode("G1 S0 X10");
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  run_gcode("G1 S1 X20");
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  run_gcode("G1 S X20");
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  set_axis_trusted(X_AXIS);
+}
