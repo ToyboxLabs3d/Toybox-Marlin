@@ -36,6 +36,52 @@ static void report_overlap_with_runout(FSTR_P const event) {
 }
 #endif
 
+#if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
+/**
+ * Wait for the line-boundary hold (planner.hold_at_line_boundary(), set by the caller) to take
+ * effect, then drop everything queued behind the line the steppers were executing.
+ *
+ * The ISR finishes the current line and parks at the first block of the next one
+ * (Planner::get_current_block); the ring is then cleared here, in main context, under
+ * stepper.suspend(). Bounded: the executing line may legitimately take seconds, so progress is
+ * "tail moved or tail busy"; a full second without progress while not parked means the ISR is
+ * dead and we force-stop like fast_cancel() does (position untrusted, host gets an error).
+ * On return the planner is empty and current_position == planner.position == stepper counts.
+ */
+static void wait_for_line_boundary_and_clear() {
+  constexpr millis_t STALL_TIMEOUT_MS = 1000UL;
+
+  uint8_t last_tail = planner.block_buffer_tail;
+  millis_t last_progress_ms = millis();
+  bool forced = false;
+
+  while (planner.has_blocks_queued() && !planner.parked_at_line_boundary) {
+    idle();
+    const uint8_t tail = planner.block_buffer_tail;
+    const bool tail_busy = stepper.is_block_busy(&planner.block_buffer[tail]);
+    if (tail != last_tail || tail_busy) {
+      last_tail = tail;
+      last_progress_ms = millis();
+      continue;
+    }
+    if (ELAPSED(millis(), last_progress_ms + STALL_TIMEOUT_MS)) {
+      SERIAL_ERROR_MSG("fast-cmd: planner-stalled-force-stop");
+      planner.quick_stop();
+      set_all_untrusted();
+      while (planner.cleaning_buffer_counter) idle();
+      forced = true;
+      break;
+    }
+  }
+
+  if (!forced) planner.clear_held_blocks();   // parked at the boundary, or nothing left to drop
+  else planner.release_line_boundary_hold();
+  // Planner::position / current_position were planned ahead of the dropped blocks; the steppers
+  // stopped at the end of the last executed line. Adopt that.
+  resync_position_from_steppers();
+}
+#endif
+
 #if ENABLED(TOYBOX_FAST_CMDS)
 
 /**
@@ -136,15 +182,10 @@ void fast_pause(){
     TERN_(HAS_FILAMENT_SENSOR, report_overlap_with_runout(F("fast-pause")));
     set_move_stop_reason(MoveStopReason::FastPause);
     TERN_(TOYBOX_DEBUG_FAST_CMDS, SERIAL_ECHOLNPGM(">> Fast Pause"));
-    planner.need_to_clear = true; // seems prob broken. prob need something like decelerate_and_flush()
+    planner.hold_at_line_boundary();   // ISR: finish this line, park before the next one
     clear_queue_and_serial();
-    synchronize_or_force_stop();
+    wait_for_line_boundary_and_clear();
     planner.process_cleared_lines();
-    // The ISR-side clear_block_buffer() only moved the ring indices: planner.position (and
-    // current_position, planned ahead) still point at the end of the dropped blocks while the
-    // steppers stopped at the end of the last executed line. Adopt the true position or every
-    // move after the resume is offset by the dropped distance.
-    resync_position_from_steppers();
 }
 
 
@@ -159,8 +200,7 @@ void on_filament_runout(){
         SERIAL_ECHOLN(F("Error: filament runout during "), move_stop_reason_name(get_move_stop_reason()), F(" is not currently handled"));
     #endif
     runout_handling_in_progress = true;
-    // stop_after_current_line();
-    planner.need_to_clear = true;
+    planner.hold_at_line_boundary();   // ISR: finish this line, park before the next one
 
     millis_t start = millis();
     // Give ESP32 a chance to stop sending commands.
@@ -169,9 +209,8 @@ void on_filament_runout(){
     }
     clear_queue_and_serial();
 
-    planner.synchronize();
+    wait_for_line_boundary_and_clear();   // same mechanism as fast_pause()
     planner.process_cleared_lines();
-    resync_position_from_steppers();   // same ISR-side clear as fast_pause(): adopt the true stop
     runout_handling_in_progress = false;
     // SERIAL_ECHO_MSG("synchronized planner after runout event");
 }

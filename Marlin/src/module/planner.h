@@ -557,9 +557,24 @@ class Planner {
       }
     #endif
     #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
+    /**
+     * Line-boundary hold (fast-pause / filament runout).
+     *
+     * Main context sets need_to_clear. The stepper ISR finishes the line it is on and, at the
+     * first block of a different line, parks: it records that line in _first_line_cleared, sets
+     * parked_at_line_boundary and keeps returning nullptr. It never touches the ring itself --
+     * clearing from the ISR raced _buffer_steps() (a block being appended would re-expose
+     * already-executed blocks). Main context then drops the held blocks with clear_held_blocks()
+     * under stepper.suspend(), resyncs the position and releases the hold.
+     */
     static std::atomic<bool> need_to_clear;
-    static void process_cleared_lines();
+    static std::atomic<bool> parked_at_line_boundary;
+    static void hold_at_line_boundary() { parked_at_line_boundary = false; need_to_clear = true; }
+    static void release_line_boundary_hold() { need_to_clear = false; parked_at_line_boundary = false; }
+    static bool clear_held_blocks();
+    static void process_cleared_lines(const long fallback_line=NO_LINE_NUMBER);
     static void clear_cleared_lines();
+    static long last_line_number_processed() { return _last_line_number_processed; }
     #endif
     #if ENABLED(TOYBOX_FAST_CMDS)
     static std::atomic<bool> isr_cleared_nonmove_recalc;   // set by get_current_block() in ISR, read and cleared by report_isr_errors()

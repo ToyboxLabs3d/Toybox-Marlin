@@ -252,6 +252,7 @@ float Planner::previous_nominal_speed;
 
 #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
 std::atomic<bool> Planner::need_to_clear = false;
+std::atomic<bool> Planner::parked_at_line_boundary = false;
 
 std::atomic<long> Planner::_first_line_cleared = NO_LINE_NUMBER;
 long Planner::_last_line_number_processed = NO_LINE_NUMBER;
@@ -737,8 +738,37 @@ void Planner::init() {
 
 
 #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
-void Planner::process_cleared_lines() {
-  const long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
+/**
+ * Main context, after the ISR parked at a line boundary (parked_at_line_boundary) or the buffer
+ * ran empty: drop every held block and release the hold. Equivalent to quick_stop() minus the
+ * 1 s cleaning window (the interrupted handler must still be able to queue its own line) and
+ * minus abort_current_block (the ISR holds no block while parked).
+ * Returns true if blocks were dropped.
+ */
+bool Planner::clear_held_blocks() {
+  const bool was_enabled = stepper.suspend();
+  const bool dropped = has_blocks_queued();
+  if (dropped) {
+    block_buffer_nonbusy = block_buffer_head = block_buffer_tail;
+    delay_before_delivering = TERN_(FT_MOTION, ftMotion.cfg.active ? BLOCK_DELAY_NONE :) BLOCK_DELAY_FOR_1ST_MOVE;
+    TERN_(HAS_WIRED_LCD, clear_block_buffer_runtime());
+    previous_nominal_speed = 0.0f;   // the next block (the interrupted handler's own line) starts from rest
+    previous_speed.reset();
+  }
+  release_line_boundary_hold();
+  if (was_enabled) stepper.wake_up();
+  return dropped;
+}
+
+/**
+ * Report the line the host has to rewind to. If the hold dropped blocks that is the first
+ * dropped line; otherwise (buffer ran empty before a boundary) fallback_line, which the caller
+ * derives from the line that was in flight (see fast_pause()). Nothing is printed when neither
+ * is known.
+ */
+void Planner::process_cleared_lines(const long fallback_line/*=NO_LINE_NUMBER*/) {
+  long line = _first_line_cleared.exchange(NO_LINE_NUMBER);
+  if (line == NO_LINE_NUMBER) line = fallback_line;
   if(line != NO_LINE_NUMBER){
     SERIAL_ECHO_MSG("first_line_cleared: ", line);
   }
@@ -788,10 +818,11 @@ block_t* Planner::get_current_block() {
 
   #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
     if(need_to_clear && _last_line_number_processed != block->line_number){
+      // Line boundary while a hold is requested: park here (keep returning nullptr) and let main
+      // context drop the held blocks. Never clear the ring from the ISR: _buffer_steps() may be
+      // appending a block and would re-expose already-executed blocks with its stale head.
       _first_line_cleared = block->line_number;
-      // _last_line_number_processed = NO_LINE_NUMBER;
-      clear_block_buffer();
-      need_to_clear = false;
+      parked_at_line_boundary = true;
       return nullptr;
     }
   #endif

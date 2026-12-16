@@ -118,7 +118,7 @@ namespace {
     set_move_stop_reason(MoveStopReason::None);
     planner.clear_block_buffer();
     planner.cleaning_buffer_counter = 0;
-    planner.need_to_clear = false;
+    planner.release_line_boundary_hold();
     planner.clear_cleared_lines();
     queue.clear();
     while (usb_serial.receive_buffer.read() != -1) {}
@@ -223,15 +223,14 @@ MARLIN_TEST(fastcmd, single_segment_arc_cancelled_inside_buffer_line_keeps_posit
 }
 
 //
-// F2: fast_pause() lets the stepper ISR drop the rest of the buffer at a line boundary
-// (Planner::get_current_block -> clear_block_buffer). The planner's own position is then the
-// end of the dropped blocks while the steppers stopped earlier. The next move after
+// F2: fast_pause() drops the rest of the buffer at a line boundary. The planner's own position
+// is then the end of the dropped blocks while the steppers stopped earlier. The next move after
 // "synced-after-stop" must be planned from where the steppers really are.
 //
 MARLIN_TEST(fastcmd, fast_pause_resyncs_planner_position_after_isr_clear) {
   reset_machine();
   fill_planner(200);                               // 15 x 1 mm moves, line numbers 200..214
-  isr().armed = true;                              // ISR sees need_to_clear on the first block and drops everything
+  isr().armed = true;                              // ISR sees the hold on the first block: everything is dropped
 
   fast_pause();
   TEST_ASSERT_FALSE(planner.has_blocks_queued());
@@ -444,5 +443,45 @@ MARLIN_TEST(fastcmd, fast_cancel_forgets_unexecuted_retract) {
   reset_machine();
 }
 #endif // FWRETRACT
+
+//
+// Line-boundary hold mechanism: the ISR must only PARK at the boundary (keep returning nullptr,
+// leave the ring alone) and main context drops the held blocks under stepper.suspend().
+// Clearing from the ISR raced _buffer_steps(): a block being appended re-exposed already
+// executed blocks with its stale head index.
+//
+MARLIN_TEST(fastcmd, isr_parks_at_line_boundary_and_main_context_clears) {
+  reset_machine();
+  fill_planner(600);                               // lines 600..614
+  planner.hold_at_line_boundary();
+  isr().armed = true;
+
+  // Wait for the fake ISR to reach the first block (first-block delay) and park on it.
+  for (int i = 0; i < 2000 && !planner.parked_at_line_boundary; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_TRUE_MESSAGE(planner.parked_at_line_boundary, "ISR did not park at the line boundary");
+  TEST_ASSERT_TRUE_MESSAGE(planner.has_blocks_queued(), "ISR must not clear the ring itself");
+  TEST_ASSERT_EQUAL(BLOCK_BUFFER_SIZE - 1, planner.movesplanned());
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  TEST_ASSERT_EQUAL_MESSAGE(BLOCK_BUFFER_SIZE - 1, planner.movesplanned(), "parked ISR must not consume blocks");
+
+  TEST_ASSERT_TRUE(planner.clear_held_blocks());
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+  TEST_ASSERT_FALSE(planner.need_to_clear);
+  TEST_ASSERT_FALSE(planner.parked_at_line_boundary);
+  cap().clear();
+  planner.process_cleared_lines();
+  TEST_ASSERT_TRUE(cap().contains("first_line_cleared: 600"));
+
+  // Hold released: the next line is delivered again.
+  xyze_pos_t p = current_position; p.x += 1;
+  set_parser_line(700);
+  TEST_ASSERT_TRUE(planner.buffer_line(p, 50.0f));
+  set_parser_line(NO_LINE_NUMBER);
+  for (int i = 0; i < 2000 && planner.has_blocks_queued(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  TEST_ASSERT_FALSE_MESSAGE(planner.has_blocks_queued(), "block after the released hold was never delivered");
+  TEST_ASSERT_FALSE(planner.parked_at_line_boundary);
+
+  reset_machine();
+}
 
 #endif // TOYBOX_FAST_CMDS
