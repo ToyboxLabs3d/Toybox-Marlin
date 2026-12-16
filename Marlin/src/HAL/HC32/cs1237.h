@@ -21,7 +21,8 @@ public:
     //如果Z_MIN_PROBE_ENDSTOP_HIT_STATE为LOW时，返回0为触发，发回1为未触发； (When LOW: returns 0 = triggered, 1 = not triggered)
     uint8_t get_fake_probe_pin_state();
     //清零，每次回零或调平时，执行一次。 (Zero out; called once each homing or leveling)
-    void set_zero();
+    // Returns false (and keeps the previous zero) if the sensor could not be read.
+    bool set_zero();
     void set_threshold(int32_t thr);
     int32_t get_threshold();
     int32_t get_current_value();
@@ -36,6 +37,9 @@ public:
         check_trigger_state();
     }
     int32_t get_zero_value() { return _zero_val; }
+    // true when the most recent get_current_value() included a failed read; the fake
+    // probe pin then reads TRIGGERED (fail-safe) until a call with only good samples.
+    bool sensor_fault() const { return _sensor_fault; }
 
 private:
     int _drdy_mode_set(uint8_t);
@@ -57,6 +61,8 @@ private:
     int32_t _zero_val;
     int32_t _threshold;
     uint8_t _fake_probe_pin_state;
+    bool _sensor_fault = false;
+    bool _last_raw_read_failed = false;
 
     stc_port_init_t _stcPortInit;
 

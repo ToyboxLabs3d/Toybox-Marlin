@@ -177,7 +177,7 @@ int32_t CS1237::_data_deal(int32_t input_data) {
 }
 
 // 执行清零的动作 (Perform the zeroing action)
-void CS1237::set_zero() {
+bool CS1237::set_zero() {
 
     // 清零 (Zero out)
     // int32_t read_zero=0;
@@ -210,6 +210,7 @@ void CS1237::set_zero() {
     int fail_count = 0;
     while(i < ZERO_TIMES)  {
         int32_t value = get_current_value();
+        if(_sensor_fault) break;   // a timeout/garbage sample must never become the tare
         if(value != 0) {
             sum += value;
             i++;
@@ -219,8 +220,13 @@ void CS1237::set_zero() {
             break;
         }
     }
-    _zero_val = (i==0) ? 0 : sum / i;
+    if(i == 0) {
+        SERIAL_ECHOLNPGM("Error: CS1237: zeroing failed (sensor fault), keeping zero ", _zero_val);
+        return false;
+    }
+    _zero_val = sum / i;
     SERIAL_ECHOLNPGM("CS1237: zero value set to ", _zero_val);
+    return true;
 }
 
 void CS1237::set_threshold(int32_t thr)
@@ -261,11 +267,13 @@ static int32_t get_median_of_prev_values(const int32_t *prev_values) {
 
 int32_t CS1237::get_current_value()
 {
+    bool any_read_failed = false;
 
     if(_last_read_time_ms == 0 || (millis() - _last_read_time_ms) >= 100) {
         CS1237_DEBUG_ECHOLN("CS1237: repopulating value buffer");
         for(_prev_values_index = 0; _prev_values_index < CS1237_NUM_PREV_VALUES-1; _prev_values_index++){
             _prev_values[_prev_values_index] = _data_deal(get_raw_data());
+            any_read_failed |= _last_raw_read_failed;
             CS1237_DEBUG_ECHOLN("CS1237: value: ", _prev_values[_prev_values_index]);
         }
 #ifdef LOG_CS1237_SAMPLE_RATE
@@ -280,6 +288,7 @@ int32_t CS1237::get_current_value()
     }
 #endif
     const int32_t raw_data = (int32_t)(get_raw_data());
+    any_read_failed |= _last_raw_read_failed;
     const int32_t deal_val = _data_deal(raw_data);
     _prev_values[_prev_values_index] = deal_val;
     CS1237_DEBUG_ECHOLN("CS1237: value: ", deal_val);
@@ -297,6 +306,11 @@ int32_t CS1237::get_current_value()
         // }
     }
 #endif
+
+    // A DRDY timeout returns 0xFFFFFFFF, which _data_dir() decodes to 0 uV, and the
+    // 'implausible data' sentinel decodes to +19101 uV; neither may silently feed the
+    // median. Flag the call so callers can fail safe instead.
+    _sensor_fault = any_read_failed;
 
     const int32_t median = get_median_of_prev_values(_prev_values);
     CS1237_DEBUG_ECHOLN("CS1237: median value: ", median);
@@ -359,6 +373,16 @@ void CS1237::check_trigger_state()
     // int32_t value = (int32_t)(_data_deal(raw_data)*1000000); //  μV   微伏 (microvolts)
 
     const int32_t value = get_current_value();
+
+    if(_sensor_fault) {
+        // Fail safe: a load cell that cannot be read must stop the Z- move, not let it
+        // continue (a DRDY timeout used to decode to 0 uV and hit the 'too small' path
+        // below, freezing the previous NOT_TRIGGERED state for the rest of the move).
+        if(_fake_probe_pin_state != FAKE_PROBE_PIN_TRIGGERED)
+            SERIAL_ECHOLNPGM("Error: CS1237: sensor fault -> treating probe as TRIGGERED (fail-safe)");
+        _fake_probe_pin_state = FAKE_PROBE_PIN_TRIGGERED;
+        return;
+    }
 
     // Alex: Not sure what the point of this is. All real values are negative with much higher magnitude than 20.
     // I'm not sure what significance distance from zero has in this context.
@@ -427,6 +451,9 @@ void CS1237::clear_trigger_state() {
             SERIAL_ECHOLN("Error: CS1237 DRDY not ready within timeout (", timeout_ms, " ms)  delta ms: ", millis() - start_ms);
             return false; // Timeout
         }
+        // Bounded wait, but up to 1 s per sample and 11 samples per get_current_value():
+        // with a dead sensor that exceeds the 5 s watchdog (reset mid-probe).
+        hal.watchdog_refresh();
     }
     return true; // Ready
 }
@@ -573,6 +600,7 @@ uint32_t CS1237::get_raw_data() {
         bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
         if(!success) {
             SERIAL_ECHOLNPGM("Error: CS1237 DRDY not ready within timeout during data read");
+            _last_raw_read_failed = true;
             return -1; // DRDY not ready within timeout
         }
 
@@ -604,11 +632,13 @@ uint32_t CS1237::get_raw_data() {
         const int bit_count = __builtin_popcount(data);
         // pop_counts[bit_count]++;
         if(bit_count > 2 && bit_count < 20) {
+            _last_raw_read_failed = false;
             return data;
         }
         SERIAL_ECHOLNPGM("CS1237: invalid data read (try ", try_num+1, "/", max_tries, "): ", data, "  bit_count: ", bit_count);
     }
     SERIAL_ECHOLNPGM("CS1237: FAILED to read valid data after ", max_tries, " tries");
+    _last_raw_read_failed = true;
     return (1 << 23) - 1; // max possible positive value. data is a 24 bit signed value.
 }
 

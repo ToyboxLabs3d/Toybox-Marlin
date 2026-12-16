@@ -72,7 +72,12 @@ void GcodeSuite::G30() {
 #ifdef ENV_ALPHA4
     // ========== 加入 CS1237 初始化 ========== (Add CS1237 initialization)
     CS1237PollingEnabler polling_enabler(&cs1237);
-    cs1237.set_zero();
+    if (!cs1237.set_zero()) {
+      SERIAL_ECHOLNPGM("Error: G30 aborted, CS1237 load cell not responding");
+      set_axis_untrusted(Z_AXIS);
+      probe.use_probing_tool(false);
+      return;
+    }
     // =======================================
     // don't do this state modifying stuff unless we've seen the H flag, permitting it
     const bool homing_hack = parser.seenval('H') ? parser.boolval('H') : parser.seen('H');

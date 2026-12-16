@@ -509,7 +509,12 @@ G29_TYPE GcodeSuite::G29() {
       do_blocking_move_to(safe_position);
     #endif // HAS_SAFE_BED_LEVELING
     #ifdef ENV_ALPHA4
-        cs1237.set_zero();
+      if (!cs1237.set_zero()) {
+        SERIAL_ECHOLNPGM("Error: G29 aborted, CS1237 load cell not responding");
+        set_axis_untrusted(Z_AXIS);
+        if (!faux) restore_feedrate_and_scaling();
+        G29_RETURN(false, true);
+      }
     #endif
     // Disable auto bed leveling during G29.
     // Be formal so G29 can be done successively without G28.
