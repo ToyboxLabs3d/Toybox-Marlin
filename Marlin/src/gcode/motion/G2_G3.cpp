@@ -206,7 +206,13 @@ void plan_arc(
     )
   ) {
     #if HAS_EXTRUDERS
-      if (!NEAR_ZERO(travel_E)) gcode.G0_G1();                  // Handle retract/recover as G1
+      #ifdef TBOX_ADV_AUTORETRACT
+        // G2_G3() already ran clamp_move()/track_change() for this E change; re-entering G0_G1()
+        // would count it twice (and parse the arc's P/R words as G0/G1 min-position flags).
+        if (!NEAR_ZERO(travel_E)) prepare_line_to_destination();
+      #else
+        if (!NEAR_ZERO(travel_E)) gcode.G0_G1();                // Handle retract/recover as G1
+      #endif
       return;
     #endif
   }

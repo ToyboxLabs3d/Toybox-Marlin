@@ -580,6 +580,19 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
       const float d2 = physical_e_delta("G1 E0 F2400");
       TEST_ASSERT_FLOAT_WITHIN(E_TOL, TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH, d2);
     }
+
+    // A degenerate arc (near-zero length, E change only) must account for its E change once:
+    // G2_G3() has already clamped/tracked it before plan_arc() falls back to a straight line.
+    MARLIN_TEST(fwretract_adv, degenerate_arc_e_change_counted_once) {
+      begin_fwretract_test();
+      const float d1 = physical_e_delta("G2 X0.00001 Y0 I0.000005 J0 E-0.4 F1200");   // flat_mm ~ 1.6e-5
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, -0.4f, d1);
+      TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.4f, fwretract.get_retracted_amnt());
+      const float d2 = physical_e_delta("G1 E0 F2400");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, 0.4f, d2);
+      TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.0f, fwretract.get_retracted_amnt());
+      TEST_ASSERT_FALSE(fwretract.retracted[0]);
+    }
   #endif
 
 #endif // TBOX_ADV_AUTORETRACT
