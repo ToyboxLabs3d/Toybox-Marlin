@@ -229,3 +229,18 @@ MARLIN_TEST(g0g1_minmove, R_on_untrusted_z_overrides_safe_mode) {
   }
 
 #endif
+
+// When both a min-delta and a min-pos letter are given for one axis the code
+// logs an error and skips the axis. The skip must also drop the plain X/Y/Z
+// value for that axis, otherwise the error path bypasses the S (safe) check
+// and moves an untrusted axis. Other axes on the same line still move.
+MARLIN_TEST(g0g1_minmove, conflicting_flags_do_not_move_axis) {
+  motion_setup(0, 0, 0);
+  set_axis_untrusted(X_AXIS);
+  run_gcode("G1 S X10 Y10 L5 P5");
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);   // ambiguous → unmoved
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);  // unaffected axis moves
+  set_axis_trusted(X_AXIS);
+  run_gcode("G1 X10 L5 P5");                            // trusted, no S: still unmoved
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);
+}

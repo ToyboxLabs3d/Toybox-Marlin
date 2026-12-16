@@ -165,6 +165,7 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     }
     if(seen_min_delta_pos + seen_min_abs_pos > 1) {
       SERIAL_ECHOLNPGM("Error: G0/G1 min move and min pos cannot be used together. Axis: ", C(axes[i]));
+      destination[i] = current_position[i]; // ambiguous request: don't move this axis at all
       continue;
     }
     bool force_considered_safe = false;
