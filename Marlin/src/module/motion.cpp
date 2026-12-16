@@ -2195,7 +2195,7 @@ void prepare_line_to_destination() {
 
   if (TERN0(DUAL_X_CARRIAGE, dual_x_carriage_unpark())) return;
 
-  if (
+  const bool position_already_updated = (
     #if UBL_SEGMENTED
       #if IS_KINEMATIC // UBL using Kinematic / Cartesian cases as a workaround for now.
         bedlevel.line_to_destination_segmented(MMS_SCALED(feedrate_mm_s))
@@ -2207,7 +2207,21 @@ void prepare_line_to_destination() {
     #else
       line_to_destination_cartesian()
     #endif
-  ) return;
+  );
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel/pause can run inside buffer_line() above (idle() while waiting for a planner
+    // slot). The move was then refused and fast_cancel() already adopted the true stop position,
+    // but the leveling leaf code may have set current_position = destination before the wait
+    // (bilinear line_to_destination), and the assignment below would do the same. Re-adopt the
+    // stepper position instead of claiming a destination that was never reached.
+    if (moves_should_stop()) {
+      resync_position_from_steppers();
+      return;
+    }
+  #endif
+
+  if (position_already_updated) return;
 
   current_position = destination;
 }

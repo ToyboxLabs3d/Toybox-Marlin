@@ -1,0 +1,221 @@
+/**
+ * Toybox fast-cancel / fast-pause lifecycle tests (native, BOARD_SIMULATED).
+ *
+ * There is no stepper ISR in the unit-test binary, so a helper thread stands in for it and
+ * "executes" planner blocks instantly (get_current_block / release_current_block) without
+ * moving the stepper counters. That makes "the true stop position" == the stepper counters
+ * (0 unless set), which is exactly what fast_cancel() is supposed to adopt.
+ */
+
+#include "../test/unit_tests.h"
+
+#if ENABLED(TOYBOX_FAST_CMDS)
+
+#include <src/MarlinCore.h>
+#include <src/gcode/gcode.h>
+#include <src/gcode/parser.h>
+#include <src/gcode/queue.h>
+#include <src/module/planner.h>
+#include <src/module/motion.h>
+#include <src/module/stepper.h>
+#include <src/module/settings.h>
+#include <src/module/temperature.h>
+#include <src/feature/e_parser.h>
+#include <src/feature/toybox/fast_commands.h>
+
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <string>
+#include <thread>
+
+extern void loop();
+
+namespace {
+
+  // Drain the simulated serial TX ring (128 bytes, blocking writer) into a string.
+  // One global instance: a Unity assertion longjmps out of the test body, so per-test
+  // helper objects would leak running threads into the following tests.
+  struct SerialCapture {
+    std::atomic<bool> stop { false };
+    std::mutex mtx;
+    std::string out;
+    std::thread th;
+    SerialCapture() : th([this] {
+      while (!stop) {
+        bool got = false;
+        while (usb_serial.transmit_buffer.available()) {
+          const char c = (char)usb_serial.transmit_buffer.read();
+          std::lock_guard<std::mutex> lk(mtx);
+          out.push_back(c);
+          got = true;
+        }
+        if (!got) std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+    }) {}
+    ~SerialCapture() { stop = true; th.join(); }
+    void clear() { std::this_thread::sleep_for(std::chrono::milliseconds(5)); std::lock_guard<std::mutex> lk(mtx); out.clear(); }
+    std::string text() { std::this_thread::sleep_for(std::chrono::milliseconds(5)); std::lock_guard<std::mutex> lk(mtx); return out; }
+    bool contains(const char *s) { return text().find(s) != std::string::npos; }
+  };
+
+  // Stand-in for the stepper + temperature ISRs: when armed, consume planner blocks (holding
+  // each one briefly like a real move would) and tick Planner::isr() so cleaning_buffer_counter
+  // can run down. Never advances the stepper counters. With arm_on_stop it arms itself once a
+  // cancel/pause is in progress, after decelerate_and_flush() has certainly finished re-planning
+  // (a real ISR holds the busy block for milliseconds; this one can't).
+  struct FakeStepperIsr {
+    std::atomic<bool> stop { false }, armed { false }, arm_on_stop { false };
+    std::thread th;
+    FakeStepperIsr() : th([this] {
+      uint32_t waiting = 0;
+      while (!stop) {
+        Planner::isr();
+        if (arm_on_stop && !armed) {
+          // Safety valve: if no cancel ever shows up, drain anyway after ~5 s so the test fails
+          // instead of the main thread spinning in get_next_free_block() forever.
+          if (moves_should_stop() || ++waiting > 50000) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            armed = true;
+          }
+        }
+        else waiting = 0;
+        if (armed && planner.get_current_block()) {
+          std::this_thread::sleep_for(std::chrono::microseconds(500));
+          planner.release_current_block();
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+      }
+    }) {}
+    ~FakeStepperIsr() { stop = true; th.join(); }
+  };
+
+  SerialCapture& cap() { static SerialCapture c; return c; }
+  FakeStepperIsr& isr() { static FakeStepperIsr i; return i; }
+
+  [[maybe_unused]] void host_write(const char *s) { while (*s) usb_serial.receive_buffer.write((uint8_t)*s++); }
+
+  // parser.line_number (what planner blocks are tagged with) is private; parse() sets it from an N prefix.
+  void set_parser_line(const int32_t n) {
+    char b[24];
+    if (n == NO_LINE_NUMBER) strcpy(b, "G4"); else snprintf(b, sizeof(b), "N%ld G4", (long)n);
+    parser.parse(b);
+  }
+
+  void reset_machine() {
+    isr().armed = false;
+    isr().arm_on_stop = false;
+    cap();
+    static bool settings_loaded = false;
+    if (!settings_loaded) { settings.reset(); settings_loaded = true; }
+    marlin_state = MarlinState::MF_RUNNING;
+    #if HAS_KILL
+      WRITE(KILL_PIN, !KILL_PIN_STATE);   // simulated pins read 0 by default == "kill button held" -> idle() would kill()
+    #endif
+    set_move_stop_reason(MoveStopReason::None);
+    planner.clear_block_buffer();
+    planner.cleaning_buffer_counter = 0;
+    planner.need_to_clear = false;
+    planner.clear_cleared_lines();
+    queue.clear();
+    while (usb_serial.receive_buffer.read() != -1) {}
+    usb_serial.emergency_state.fast_cancel_line_number = EP_NO_CMD;
+    usb_serial.emergency_state.fast_pause_line_number = EP_NO_CMD;
+    usb_serial.emergency_state.handling_emergency_events = false;
+    usb_serial.emergency_state.state_machine_state = EmergencyParser::EP_RESET;
+    queue.set_current_line_number(0);
+    relative_mode = false;
+    feedrate_mm_s = 50;
+    current_position.reset();
+    destination.reset();
+    sync_plan_position();
+    set_parser_line(NO_LINE_NUMBER);
+    gcode.reset_stepper_timeout();
+    cap().clear();
+  }
+
+  // Queue BLOCK_BUFFER_SIZE-1 short X moves so the next buffer_line() has to idle() for a slot.
+  [[maybe_unused]] void fill_planner(const int32_t first_line, const float dx=1.0f) {
+    xyze_pos_t p = current_position;
+    for (uint8_t i = 0; i < BLOCK_BUFFER_SIZE - 1; i++) {
+      p.x += dx;
+      set_parser_line(first_line + i);
+      TEST_ASSERT_TRUE_MESSAGE(planner.buffer_line(p, 50.0f), "fill: buffer_line rejected");
+    }
+    set_parser_line(NO_LINE_NUMBER);
+    TEST_ASSERT_EQUAL(0, planner.moves_free());
+    current_position = p;
+  }
+
+  [[maybe_unused]] void run_gcode(const char *g) {
+    char buf[64];
+    strncpy(buf, g, sizeof(buf) - 1); buf[sizeof(buf) - 1] = '\0';
+    parser.parse(buf);
+    gcode.process_parsed_command();
+  }
+
+} // namespace
+
+//
+// Emergency parser recognises the fast-cancel line and keeps its N (pre-existing behaviour).
+//
+MARLIN_TEST(fastcmd, eparser_detects_fast_cancel_with_line_number) {
+  EmergencyParser::State st;
+  for (const char *p = "N102 M10004*57\n"; *p; p++) emergency_parser.update(st, (uint8_t)*p);
+  TEST_ASSERT_EQUAL(102, st.fast_cancel_line_number.load());
+  TEST_ASSERT_EQUAL(EP_NO_CMD, st.fast_pause_line_number.load());
+
+  EmergencyParser::State st2;
+  for (const char *p = "M10005\n"; *p; p++) emergency_parser.update(st2, (uint8_t)*p);
+  TEST_ASSERT_EQUAL(EP_CMD_WITHOUT_LINE_NUMBER, st2.fast_pause_line_number.load());
+}
+
+//
+// F1: fast_cancel() nested inside G1's buffer_line() (the normal "planner full while printing"
+// case). After the cancel the dropped move's destination must NOT become current_position;
+// current_position has to stay on the resynced (true) stop position, consistent with the planner.
+//
+MARLIN_TEST(fastcmd, g1_cancelled_inside_buffer_line_keeps_position_consistent) {
+  reset_machine();
+  fill_planner(100);
+  isr().arm_on_stop = true;              // drains only once the cancel is in progress
+
+  usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;   // host sent M10004
+  run_gcode("G1 X60 Y40 F3000");         // planner is full -> idle() -> fast_cancel() runs in here
+
+  TEST_ASSERT_TRUE_MESSAGE(moves_should_stop(), "stop reason should still be set until loop() clears it");
+  TEST_ASSERT_FALSE_MESSAGE(planner.has_blocks_queued(), "planner should have been flushed");
+  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+
+  // The true stop position is the stepper position (0 here: the fake ISR doesn't count steps).
+  const float stepper_x = planner.get_axis_position_mm(X_AXIS), stepper_y = planner.get_axis_position_mm(Y_AXIS);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, stepper_x, current_position.x);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, stepper_y, current_position.y);
+  TEST_ASSERT_EQUAL_INT32(LROUND(current_position.x * planner.settings.axis_steps_per_mm[X_AXIS]), planner.position.x);
+  TEST_ASSERT_EQUAL_INT32(LROUND(current_position.y * planner.settings.axis_steps_per_mm[Y_AXIS]), planner.position.y);
+
+  set_move_stop_reason(MoveStopReason::None);
+}
+
+//
+// F1 (arc variant): a single-segment G2 only calls buffer_line() once, after plan_arc's
+// moves_should_stop() guard. A cancel nested in that call must not leave current_position
+// on the arc end point.
+//
+MARLIN_TEST(fastcmd, single_segment_arc_cancelled_inside_buffer_line_keeps_position_consistent) {
+  reset_machine();
+  fill_planner(300);
+  isr().arm_on_stop = true;
+
+  usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  run_gcode("G2 X15.0244 Y0.6976 I10 F3000");   // 4 deg / 0.7 mm arc from X15 (< 1/72 circle) -> exactly one segment
+
+  TEST_ASSERT_TRUE(moves_should_stop());
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(Y_AXIS), current_position.y);
+
+  set_move_stop_reason(MoveStopReason::None);
+}
+
+#endif // TOYBOX_FAST_CMDS

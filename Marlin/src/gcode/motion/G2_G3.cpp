@@ -407,6 +407,12 @@ void plan_arc(
   #endif
   planner.buffer_line(raw, scaled_fr_mm_s, active_extruder, hints);
 
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // The cancel may have landed inside that last buffer_line() (nested idle()): the segment was
+    // dropped and the true position already adopted, so don't claim the arc end point.
+    if (moves_should_stop()) return;
+  #endif
+
   current_position = cart;
 
 } // plan_arc
