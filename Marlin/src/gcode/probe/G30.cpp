@@ -30,9 +30,9 @@
 #include "../../feature/bedlevel/bedlevel.h"
 #include "../../lcd/marlinui.h"
 
+#include "../../module/planner.h"   // planner.leveling_active (every HAS_LEVELING board, not only A4)
 #ifdef ENV_ALPHA4
 #include "../../module/endstops.h"
-#include "../../module/planner.h"
 #endif
 
 #if HAS_PTC
