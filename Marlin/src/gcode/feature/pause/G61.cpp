@@ -62,9 +62,9 @@
  *  U - Restore fan speed. Note: If if the fan auto-off temperature was set, this will not restore it.
  *  V - Restore bed temperature
  */
-void GcodeSuite::G61(int8_t slot/*=-1*/) {
+void GcodeSuite::G61(int16_t slot/*=-1*/) {
 
-  if (slot < 0) slot = parser.byteval('S');
+  if (slot < 0) slot = parser.byteval('S'); // int16_t: a slot >= 128 must stay positive so the range check below rejects it
 
   #define SYNC_E(motion_e, planner_e) do { \
     SERIAL_ECHOLNPGM("Restoring motion E to ", (motion_e), " from current_position.e ", \
