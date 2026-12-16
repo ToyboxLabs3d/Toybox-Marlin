@@ -64,6 +64,8 @@ private:
     int8_t _prev_values_index = 0;
     uint32_t _last_read_time_ms = 0;
     uint8_t _reasons_for_polling = 0;
+    uint32_t _neg_spike_log_ms = 0;
+    uint16_t _neg_spike_count = 0;
     #ifdef LOG_CS1237_SAMPLE_RATE
         uint32_t _sample_count_start_time_ms = 0;
         int16_t _sample_count = 0;

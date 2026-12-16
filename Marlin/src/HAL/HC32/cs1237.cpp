@@ -37,6 +37,8 @@
 // CS1237 config register: REF on, 640 Hz, PGA 128, channel A (table above _write_config()).
 static constexpr uint8_t config_value = 0x2c;
 
+#define NEG_SPIKE_LOG_INTERVAL_MS 500
+
 #if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
     #define FAKE_PROBE_PIN_NOT_TRIGGERED 1
     #define FAKE_PROBE_PIN_TRIGGERED 0
@@ -364,7 +366,14 @@ void CS1237::check_trigger_state()
     const int8_t sign = (value - _zero_val) >= 0 ? !!abs_diff : -1;
     const uint8_t prev_fake_pin_state = _fake_probe_pin_state;
     if(sign < 0 && abs_diff >= _threshold) {
-        SERIAL_ECHOLN("Error: CS1237: Negative spike detected. Value: ", value, " abs diff: ", abs_diff, " zero: ", _zero_val);
+        // Called from idle() on every loop while a G29/G30 holds a polling enabler; rate-limit
+        // the (deliberate) error so a persistent negative excursion does not flood the serial link.
+        _neg_spike_count++;
+        if(_neg_spike_log_ms == 0 || ELAPSED(millis(), _neg_spike_log_ms + NEG_SPIKE_LOG_INTERVAL_MS)) {
+            SERIAL_ECHOLN("Error: CS1237: Negative spike detected. Value: ", value, " abs diff: ", abs_diff, " zero: ", _zero_val, " (", _neg_spike_count, " since last report)");
+            _neg_spike_log_ms = millis();
+            _neg_spike_count = 0;
+        }
         _fake_probe_pin_state = FAKE_PROBE_PIN_NOT_TRIGGERED;
         return;
     }
