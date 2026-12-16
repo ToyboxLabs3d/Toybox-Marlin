@@ -27,6 +27,12 @@
 
 #define ZERO_TIMES                      1
 
+// DRDY wait budgets. A conversion is ready every 1.6 ms at 640 Hz (100 ms at the chip's
+// power-on 10 Hz), so a data read that has not seen DRDY in 150 ms is a dead/powered-down
+// sensor. Only the boot-time config write/read (right after the reset pulse) gets 1 s.
+#define CS1237_DATA_TIMEOUT_MS          150
+#define CS1237_CONFIG_TIMEOUT_MS        1000
+
 #define MAX_SIMULTANEOUS_POLLING_REASONS 2
 
 #define NANOS_PER_SEC 1'000'000'000ULL
@@ -300,6 +306,7 @@ int32_t CS1237::get_current_value()
             _prev_values[_prev_values_index] = _data_deal(get_raw_data());
             any_read_failed |= _last_raw_read_failed;
             CS1237_DEBUG_ECHOLN("CS1237: value: ", _prev_values[_prev_values_index]);
+            if(any_read_failed) break;   // dead sensor: fail fast instead of 10 more timeouts
         }
 #ifdef LOG_CS1237_SAMPLE_RATE
         _sample_count_start_time_ms = millis();
@@ -479,7 +486,7 @@ int CS1237::_write_config() {
 
     _build_data();
 
-    bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
+    const bool success = _wait_drdy_ready(CS1237_CONFIG_TIMEOUT_MS);
     if(!success) {
         SERIAL_ECHOLNPGM("Error: CS1237 DRDY not ready within timeout during config write");
         return -1; // DRDY not ready within timeout
@@ -535,7 +542,7 @@ uint8_t CS1237::_read_config() {
 
     _build_data();
 
-    const bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
+    const bool success = _wait_drdy_ready(CS1237_CONFIG_TIMEOUT_MS);
     if(!success) {
         SERIAL_ECHOLNPGM("Error: CS1237 DRDY not ready within timeout during config read");
         return -1; // DRDY not ready within timeout
@@ -597,7 +604,7 @@ uint32_t CS1237::get_raw_data() {
 
         _build_data();
 
-        bool success = _wait_drdy_ready(1000); // 等待DRDY准备好，超时时间1000ms (Wait for DRDY to be ready, timeout 1000ms)
+        const bool success = _wait_drdy_ready(CS1237_DATA_TIMEOUT_MS);
         if(!success) {
             SERIAL_ECHOLNPGM("Error: CS1237 DRDY not ready within timeout during data read");
             _last_raw_read_failed = true;
