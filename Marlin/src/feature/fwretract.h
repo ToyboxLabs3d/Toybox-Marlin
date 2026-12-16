@@ -40,6 +40,10 @@ typedef struct {
 
 #if ENABLED(FWRETRACT)
 
+#if defined(TBOX_ADV_AUTORETRACT) && DISABLED(FWRETRACT_AUTORETRACT)
+  #error "TBOX_ADV_AUTORETRACT requires FWRETRACT_AUTORETRACT (MIN_AUTORETRACT/MAX_AUTORETRACT and autoretract_enabled are only defined with it)."
+#endif
+
 #ifdef TBOX_ADV_AUTORETRACT
 enum class AutoRetractMode : uint8_t {
   OFF,
