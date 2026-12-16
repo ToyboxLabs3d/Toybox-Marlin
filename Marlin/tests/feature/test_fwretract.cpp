@@ -277,6 +277,19 @@ MARLIN_TEST(fwretract, normal_autoretract_no_drift) {
     TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
   }
 
+  // G60 must capture the E position the planner will end at, even when moves are still queued.
+  MARLIN_TEST(fwretract, g60_captures_planned_e_with_queued_moves) {
+    begin_fwretract_test();
+    gcode_run("G1 X5 E10 F300");    // slow: still in the planner when G60 runs
+    gcode_run("G60 S0");
+    drain_planner();
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 10.0f, stored_position[0].e);
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 10.0f, stored_planner_e_position_mm[0]);
+    gcode_run_sync("G61 S0 E0");
+    const float d = physical_e_delta("G1 X6 E11 F2400");
+    TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+  }
+
 #endif // SAVED_POSITIONS
 
 //

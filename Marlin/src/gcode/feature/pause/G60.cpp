@@ -107,12 +107,19 @@ void GcodeSuite::G60() {
   // Toybox Alex: The original code didn't handle the case where the current retract was non-zero correctly.
   // We're saving the current planner E position. We have to unapply the modifiers since they will
   // be automatically reapplied when restored later.
-  xyze_pos_t planner_pos;
-  planner_pos.reset();
-  planner_pos.e = planner.get_axis_position_mm(E_AXIS);
-  planner.unapply_modifiers(planner_pos);
-
-  stored_planner_e_position_mm[slot] = planner_pos.e;
+  // get_axis_position_mm() is the *live stepper* position. It is only the position the planner will
+  // end at once the buffer has drained (e.g. after a fast-pause dropped the remaining blocks). While
+  // moves are still queued it is a mid-move value, so use the planned end position instead.
+  if (planner.has_blocks_queued()) {
+    stored_planner_e_position_mm[slot] = current_position.e;
+  }
+  else {
+    xyze_pos_t planner_pos;
+    planner_pos.reset();
+    planner_pos.e = planner.get_axis_position_mm(E_AXIS);
+    planner.unapply_modifiers(planner_pos);
+    stored_planner_e_position_mm[slot] = planner_pos.e;
+  }
   stored_axis_relative[slot] = gcode.axis_relative;
   stored_feedrate[slot] = feedrate_mm_s;
   stored_hot_end_temperature[slot] = thermalManager.degTargetHotend(0);
