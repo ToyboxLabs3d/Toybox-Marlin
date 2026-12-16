@@ -4742,8 +4742,10 @@
 //#define MARLIN_TEST_BUILD
 
 // Enable Marlin dev mode which adds some special commands
+// Toybox Alex: This will cause crashes on the HC32.  __CORE_DEBUG may make the unused
+// MSerial2 (pin values set to -1) panic() at boot before setup(). It has worked
+// before though for some reason ...
 //#define MARLIN_DEV_MODE
-
 #if ENABLED(MARLIN_DEV_MODE)
   /**
    * D576 - Buffer Monitoring
