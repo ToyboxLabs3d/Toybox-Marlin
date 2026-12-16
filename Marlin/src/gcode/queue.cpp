@@ -709,6 +709,13 @@ void GCodeQueue::exhaust() {
  */
 void GCodeQueue::advance() {
 
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel/pause is being finished by loop(): run nothing (not even injected commands)
+    // until the host has been told it may resume, or the command would execute with its motion
+    // refused and its "ok" suppressed.
+    if (move_stop_pending()) return;
+  #endif
+
   // Process immediate commands
   if (process_injected_command_P() || process_injected_command()) return;
 

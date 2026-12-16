@@ -39,6 +39,7 @@
   MoveStopReason get_move_stop_reason();
   FSTR_P move_stop_reason_name(const MoveStopReason reason);
   bool moves_should_stop();
+  bool move_stop_pending();   // a fast-cancel/pause has been handled and not yet finished (any reason set)
   
 #endif
 

@@ -35,6 +35,10 @@
 
 extern void loop();
 
+// loop() leaves a raised stop reason set for one full iteration and finishes it at the end of
+// the next one (advance() is held meanwhile). Run both.
+static void loop_until_stop_finished() { loop(); loop(); }
+
 namespace {
 
   // Serial capture is shared across all test files (one drainer per binary): see test_serial.h.
@@ -240,7 +244,7 @@ MARLIN_TEST(fastcmd, fast_pause_resyncs_planner_position_after_isr_clear) {
 
   fast_pause();
   TEST_ASSERT_FALSE(planner.has_blocks_queued());
-  loop();                                          // finish_move_stop(): synchronize, report, synced-after-stop
+  loop_until_stop_finished();                      // finish_move_stop(): synchronize, report, synced-after-stop
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 201"), "resume = executed line + 1");
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
 
@@ -273,11 +277,11 @@ MARLIN_TEST(fastcmd, command_arriving_before_fast_cancel_done_is_still_acknowled
   TEST_ASSERT_EQUAL(EP_NO_CMD, usb_serial.emergency_state.fast_cancel_line_number.load());   // it was handled
 
   host_write("G92 X7\n");                            // arrives before the host could see fast-cancel-done
-  loop();                                            // queue.advance() runs it; loop() then prints done
+  loop();                                            // advance() is held; end of this iteration prints done
   TEST_ASSERT_TRUE(cap().contains("fast-cancel-done"));
   TEST_ASSERT_FALSE(moves_should_stop());
 
-  loop();                                            // give an ok-after-done implementation its chance
+  loop();                                            // now advance() runs the G92
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 7.0f, NATIVE_TO_LOGICAL(current_position.x, X_AXIS));  // G92 itself ran
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("ok P"), "the G92 was executed but never acknowledged (ADVANCED_OK 'ok P.. B..' missing)");
 
@@ -304,6 +308,9 @@ MARLIN_TEST(fastcmd, stop_reason_stays_set_until_interrupted_handler_unwinds) {
   TEST_ASSERT_FALSE_MESSAGE(cap().contains("fast-cancel-done"), "done must not be printed from inside the handler");
   TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
 
+  loop();                                            // reason stays set for this whole iteration
+  TEST_ASSERT_TRUE(moves_should_stop());
+  TEST_ASSERT_FALSE(cap().contains("fast-cancel-done"));
   loop();
   TEST_ASSERT_TRUE(cap().contains("fast-cancel-done"));
   TEST_ASSERT_FALSE(moves_should_stop());
@@ -521,7 +528,7 @@ MARLIN_TEST(fastcmd, fast_pause_with_lines_dropped_refuses_the_handler_and_resum
   TEST_ASSERT_EQUAL_INT32(0, planner.position.x);
   TEST_ASSERT_EQUAL(201, fast_pause_resume_line());
 
-  loop();                                          // handler unwound: synchronize, report, synced-after-stop
+  loop_until_stop_finished();                      // handler unwound: synchronize, report, synced-after-stop
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 201"), "resume = executed line m + 1");
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
   TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
@@ -558,7 +565,7 @@ MARLIN_TEST(fastcmd, fast_pause_with_nothing_dropped_lets_the_handler_finish_its
                                   "the remaining segment must be planned from the true position");
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.0f, current_position.x);
 
-  loop();
+  loop_until_stop_finished();
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 2"), "resume = n + 1");
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
   TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
@@ -584,7 +591,7 @@ MARLIN_TEST(fastcmd, fast_pause_while_idle_reports_the_next_line) {
   cap().clear();
 
   usb_serial.emergency_state.fast_pause_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
-  loop();                                          // idle(): fast_pause() at top level; nothing to drop; finish
+  loop_until_stop_finished();                      // idle(): fast_pause() at top level; nothing to drop; finish
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 2"), "with nothing dropped, report last line + 1");
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
   TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
@@ -613,7 +620,7 @@ MARLIN_TEST(fastcmd, fast_pause_during_dwell_aborts_it_and_replays_the_line) {
   TEST_ASSERT_FALSE_MESSAGE(cap().contains("ok N1"), "a cut-short line must not be acked");
   TEST_ASSERT_EQUAL(1, fast_pause_resume_line());
 
-  loop();
+  loop_until_stop_finished();
   TEST_ASSERT_TRUE_MESSAGE(cap().contains("first_line_cleared: 1"), "resume = the aborted line itself");
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
   TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::None), static_cast<uint8_t>(get_move_stop_reason()));
@@ -635,7 +642,7 @@ MARLIN_TEST(fastcmd, fast_pause_releases_wait_for_heatup_and_replays_the_line) {
   TEST_ASSERT_TRUE(fast_pause_handler_interrupted());
   TEST_ASSERT_EQUAL(9, fast_pause_resume_line());
 
-  loop();
+  loop_until_stop_finished();
   TEST_ASSERT_TRUE(cap().contains("first_line_cleared: 9"));
   TEST_ASSERT_TRUE(cap().contains("synced-after-stop"));
 

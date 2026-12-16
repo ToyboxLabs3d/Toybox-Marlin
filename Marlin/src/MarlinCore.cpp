@@ -308,6 +308,10 @@ MoveStopReason get_move_stop_reason() {
   return move_stop_reason;
 }
 
+bool move_stop_pending() {
+  return move_stop_reason != MoveStopReason::None;
+}
+
 bool moves_should_stop() {
   switch (move_stop_reason) {
     case MoveStopReason::FastCancel: return true;
@@ -320,11 +324,10 @@ bool moves_should_stop() {
  * Finish a fast-cancel / fast-pause: tell the host it may send again and clear the stop reason.
  *
  * fast_cancel()/fast_pause() run from idle(), so they can be nested inside a G-code handler
- * (typically buffer_line() waiting for a planner slot). The reason must stay set until that
- * handler has unwound, and must be cleared BEFORE the next command is dispatched, otherwise a
- * command the host sent after the cancel's "ok" is executed with its motion dropped and its
- * "ok" suppressed. loop() therefore calls this right after idle() (cancel handled at top level,
- * no handler to unwind) and right after queue.advance() (cancel handled inside a handler).
+ * (typically buffer_line() waiting for a planner slot). While the reason is set,
+ * GCodeQueue::advance() dispatches nothing, so no later command can run with its motion
+ * dropped and its "ok" suppressed. loop() leaves the reason set for one full iteration (the
+ * interrupted handler has certainly unwound by then) and then calls this.
  */
 static void finish_move_stop() {
   switch (get_move_stop_reason()) {
@@ -1821,25 +1824,26 @@ void loop() {
   do {
     idle();
 
-    // A fast-cancel/pause handled by that idle() has no handler to unwind: finish it now so the
-    // command dispatched below is not run with the stop reason still set.
-    TERN_(TOYBOX_FAST_CMDS, finish_move_stop());
-
     #if HAS_MEDIA
       if (card.flag.abort_sd_printing) abortSDPrinting();
       if (marlin_state == MarlinState::MF_SD_COMPLETE) finishSDPrinting();
     #endif
 
-    queue.advance();
-
-    // A fast-cancel/pause handled inside the handler that advance() just ran has now unwound.
-    TERN_(TOYBOX_FAST_CMDS, finish_move_stop());
+    queue.advance();   // dispatches nothing while a fast-cancel/pause is pending
 
     #if ANY(POWER_OFF_TIMER, POWER_OFF_WAIT_FOR_COOLDOWN)
       powerManager.checkAutoPowerOff();
     #endif
 
     endstops.event_handler();
+
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      // Leave the stop reason set for one full loop() iteration after it was raised, then finish it
+      // (fast-cancel-done / synced-after-stop). advance() is held meanwhile.
+      static bool was_stopping_moves = false;
+      if (was_stopping_moves) finish_move_stop();
+      was_stopping_moves = move_stop_pending();
+    #endif
 
     TERN_(HAS_TFT_LVGL_UI, printer_state_polling());
 
