@@ -168,7 +168,6 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
       destination[i] = current_position[i]; // ambiguous request: don't move this axis at all
       continue;
     }
-    bool force_considered_safe = false;
     if (seen_min_delta_pos){
       const float min_move = parser.linearval(min_delta_flags[i]); // min move value ie: L, M, or N (relative)
 
@@ -184,18 +183,13 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
       if(axis_is_trusted((AxisEnum)i)){
         destination[i] = _MAX(destination[i], min_pos);
       }else{
-        if ((AxisEnum) i == Z_AXIS){
-          destination[i] = _MAX(destination[i], _MIN(current_position[i], min_pos) );
-          if(safe_mode){
-            force_considered_safe = true;
-            SERIAL_ECHOLNPGM("warning: G0/G1 safe mode overridden for Z axis");
-          }
-        } else {
-          destination[i] = _MAX(destination[i], current_position[i] + min_pos);
-        }
+        // Position is unknown, so an absolute minimum can only be applied conservatively:
+        // never raise the floor above the (believed) current position. Same rule for X, Y and Z.
+        // The safe-mode (S) check below still applies: with S an untrusted axis does not move.
+        destination[i] = _MAX(destination[i], _MIN(current_position[i], min_pos) );
       }
     }
-    if (safe_mode && !force_considered_safe){
+    if (safe_mode){
       #if !ENABLED(MAX_SOFTWARE_ENDSTOPS) || !ENABLED(MIN_SOFTWARE_ENDSTOPS)
         SERIAL_ECHOLNPGM("Error: G0/G1 safe move feature requires software endstops to be enabled. Ignoring safe move for axis ", C(axes[i]));
         destination[i] = current_position[i];

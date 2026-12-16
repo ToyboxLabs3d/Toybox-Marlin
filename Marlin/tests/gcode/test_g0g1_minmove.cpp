@@ -183,24 +183,20 @@ MARLIN_TEST(g0g1_minmove, safe_mode_blocks_untrusted_axis_only) {
   TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
 }
 
-// Intended behaviour (author decision): with Z untrusted, an "R" (min abs Z)
-// overrides safe mode for the Z axis. The emphasis is on guaranteeing nozzle
-// clearance; a move on an untrusted Z may grind at z_max but cannot damage
-// the printer. The firmware logs "warning: G0/G1 safe mode overridden for Z
-// axis" and still executes the move. X/Y keep honouring S.
-MARLIN_TEST(g0g1_minmove, R_on_untrusted_z_overrides_safe_mode) {
-  motion_setup(0, 0, 5);
+// With Z untrusted, "R" used to set force_considered_safe and bypass the S
+// check while the destination still came from the Z parameter → an arbitrary
+// move on an axis whose position is unknown, despite S ("don't move if not
+// homed"). There is no bypass any more: S applies to every untrusted axis.
+MARLIN_TEST(g0g1_minmove, safe_mode_not_bypassed_by_R_on_untrusted_z) {
+  motion_setup(0, 0, Z_MIN_POS);
   set_axis_untrusted(Z_AXIS);
-  set_axis_untrusted(X_AXIS);
-  run_gcode("G1 S X10 Z60 R0");
-  TEST_ASSERT_EQUAL_FLOAT(60.0f, current_position.z);  // R overrides S on Z
-  TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);   // S still blocks X
-  run_gcode("G1 S R0");                                 // dest = max(cur, min(cur, 0)) = cur
+  run_gcode("G1 S Z60 R0");
+  TEST_ASSERT_EQUAL_FLOAT(Z_MIN_POS, current_position.z);
+  run_gcode("G1 S R0");
+  TEST_ASSERT_EQUAL_FLOAT(Z_MIN_POS, current_position.z);
+  run_gcode("G1 Z60 R0");           // without S the move is allowed
   TEST_ASSERT_EQUAL_FLOAT(60.0f, current_position.z);
-  run_gcode("G1 S Z2 R0");                              // allowed to go down to 2
-  TEST_ASSERT_EQUAL_FLOAT(2.0f, current_position.z);
   set_axis_trusted(Z_AXIS);
-  set_axis_trusted(X_AXIS);
   run_gcode("G1 S Z-100 R1");       // trusted: clamp to R (then soft endstops)
   TEST_ASSERT_EQUAL_FLOAT(1.0f, current_position.z);
 }
@@ -291,3 +287,29 @@ MARLIN_TEST(g0g1_minmove, S0_does_not_enable_safe_mode) {
   }
 
 #endif
+
+// On an untrusted X/Y axis a "min ABS position" P/Q used to be applied as a
+// DELTA (destination = max(dest, current + P)), moving an axis of unknown
+// position by P mm. All three axes now use the same rule:
+// max(dest, min(cur, P)) — never raise the floor above the believed position.
+MARLIN_TEST(g0g1_minmove, min_abs_pos_on_untrusted_xy_uses_z_rule) {
+  motion_setup(50, 50, 50);
+  set_axis_untrusted(X_AXIS);
+  set_axis_untrusted(Y_AXIS);
+  set_axis_untrusted(Z_AXIS);
+  run_gcode("G1 P10 Q10 R10");                    // floor = min(50, 10) = 10 → no move
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.x);
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.y);
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.z);
+  run_gcode("G1 X5 Y5 Z5 P10 Q10 R10");           // asked 5, floor 10 → 10 on every axis
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.z);
+  run_gcode("G1 S X60 Y60 Z60 P0 Q0 R0");         // S + untrusted: nothing moves
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.z);
+  set_axis_trusted(X_AXIS);
+  set_axis_trusted(Y_AXIS);
+  set_axis_trusted(Z_AXIS);
+}
