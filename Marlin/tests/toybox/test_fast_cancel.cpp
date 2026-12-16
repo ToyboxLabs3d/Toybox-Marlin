@@ -356,4 +356,34 @@ MARLIN_TEST(fastcmd, fast_cancel_clears_wait_for_heatup) {
   reset_machine();
 }
 
+//
+// Axis trust after an interrupted G28 (characterisation of the primitives the cleanup paths
+// use). With HOME_AFTER_DEACTIVATE, axes_should_home()/G28 O/G29/G30/"G1 S" key off
+// axes_trusted while the soft endstops key off axes_homed. set_axis_unhomed() (what HEAD's G28
+// cancel cleanup called) leaves the axis trusted: G28 O would skip it although its soft
+// endstops are already off. set_axis_untrusted() (what the cleanup now calls) forces the
+// re-home and keeps "homed at least once" -- and the soft endstops -- intact.
+//
+MARLIN_TEST(fastcmd, interrupted_homing_marks_axis_untrusted_but_still_homed) {
+  #if HAS_ENDSTOPS
+    const main_axes_bits_t old_homed = axes_homed, old_trusted = axes_trusted;
+
+    set_axis_homed(Z_AXIS);
+    set_axis_trusted(Z_AXIS);
+    set_axis_untrusted(Z_AXIS);                   // what the G28 / homeaxis() abort paths call
+    TEST_ASSERT_TRUE(axis_should_home(Z_AXIS));   // G28 O re-homes it, G29/G30 refuse, "G1 S" skips it
+    TEST_ASSERT_TRUE(axis_was_homed(Z_AXIS));     // still "homed at least once": soft endstops stay on
+    TEST_ASSERT_FALSE(axis_is_trusted(Z_AXIS));
+
+    set_axis_homed(Z_AXIS);
+    set_axis_trusted(Z_AXIS);
+    set_axis_unhomed(Z_AXIS);                     // what HEAD's G28 cleanup called
+    TEST_ASSERT_FALSE(axis_was_homed(Z_AXIS));    // soft endstops off ...
+    TEST_ASSERT_TRUE(axis_is_trusted(Z_AXIS));    // ... yet still "trusted":
+    TEST_ASSERT_FALSE(axis_should_home(Z_AXIS));  // G28 O would not re-home it
+
+    axes_homed = old_homed; axes_trusted = old_trusted;
+  #endif
+}
+
 #endif // TOYBOX_FAST_CMDS

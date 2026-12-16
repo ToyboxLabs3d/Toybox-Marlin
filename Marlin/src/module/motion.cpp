@@ -3099,7 +3099,7 @@ void prepare_line_to_destination() {
 
       #if ENABLED(TOYBOX_FAST_CMDS)
       if(moves_should_stop())
-        set_axis_never_homed(axis);   // interrupted home: force a re-home instead of trusting a partial position
+        set_axis_untrusted(axis);     // interrupted home: require a re-home instead of trusting a partial position
       else
       #endif
       {

@@ -290,9 +290,12 @@ void GcodeSuite::G28() {
 #if ENABLED(TOYBOX_FAST_CMDS)
   if (moves_should_stop()) {
     SERIAL_ECHOLNPGM("stop running move detected, aborting G28 after sync");
-    set_axis_unhomed(Z_AXIS);
-    set_axis_unhomed(X_AXIS);
-    set_axis_unhomed(Y_AXIS);
+    // Interrupted homing: the position can no longer be relied on, so require a re-home
+    // (G28 O / home_if_needed / G29 / G30 / "G1 S" all key off axis_is_trusted). "Homed" means
+    // homed at least once ever and is kept, so the soft endstops stay active meanwhile.
+    set_axis_untrusted(Z_AXIS);
+    set_axis_untrusted(X_AXIS);
+    set_axis_untrusted(Y_AXIS);
     return;
   }
 #endif
@@ -705,9 +708,10 @@ cleanup:
 
 #if ENABLED(TOYBOX_FAST_CMDS)
   if (moves_should_stop()) {
-    set_axis_unhomed(Z_AXIS);
-    set_axis_unhomed(X_AXIS);
-    set_axis_unhomed(Y_AXIS);
+    // Interrupted homing (see the early abort above): untrusted, not "never homed".
+    set_axis_untrusted(Z_AXIS);
+    set_axis_untrusted(X_AXIS);
+    set_axis_untrusted(Y_AXIS);
     return;
   }
 #endif
