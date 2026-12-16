@@ -119,6 +119,18 @@ void FWRetract::reset() {
   }
 }
 
+void FWRetract::reset_retract_state() {
+  retracted.reset();
+  #if HAS_MULTI_EXTRUDER
+    retracted_swap.reset();
+  #endif
+  ZERO(current_retract);
+  current_hop = 0.0f;
+  #ifdef TBOX_ADV_AUTORETRACT
+    retracted_amnt = 0.0f;
+  #endif
+}
+
 /**
  * Retract or recover according to firmware settings
  *

@@ -99,6 +99,10 @@ public:
 
   static void reset();
 
+  // Forget any retract/hop currently believed to be applied (fast-cancel: the print is aborted
+  // and the blocks that would have performed it may have been dropped). Settings are kept.
+  static void reset_retract_state();
+
   static void refresh_autoretract() { retracted.reset(); }
 
   static void enable_autoretract(const bool enable) {

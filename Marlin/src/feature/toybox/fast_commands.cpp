@@ -6,6 +6,9 @@
 #include "../../module/planner.h"
 #include "../../module/motion.h"
 #include "../../module/stepper.h"
+#if ENABLED(FWRETRACT)
+  #include "../fwretract.h"
+#endif
 
 #if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
 void clear_queue_and_serial(){
@@ -110,6 +113,10 @@ void fast_cancel(){
     clear_queue_and_serial();
     synchronize_or_force_stop();
     planner.clear_cleared_lines();
+    // The print is aborted and the retract/hop blocks that fwretract already booked may have been
+    // among the dropped ones; a stale current_retract/current_hop would be re-applied by the
+    // resync below (phantom logical E / Z) and over-recovered by the next G11. Forget them first.
+    TERN_(FWRETRACT, fwretract.reset_retract_state());
     resync_position_from_steppers();   // current_position was planned ahead of the flushed buffer; adopt the true stop
     thermalManager.disable_all_heaters();
 }

@@ -22,6 +22,9 @@
 #include <src/module/temperature.h>
 #include <src/feature/e_parser.h>
 #include <src/feature/toybox/fast_commands.h>
+#if ENABLED(FWRETRACT)
+  #include <src/feature/fwretract.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -134,16 +137,17 @@ namespace {
     cap().clear();
   }
 
-  // Queue BLOCK_BUFFER_SIZE-1 short X moves so the next buffer_line() has to idle() for a slot.
-  [[maybe_unused]] void fill_planner(const int32_t first_line, const float dx=1.0f) {
+  // Queue BLOCK_BUFFER_SIZE-1-leave_free short X moves; with leave_free == 0 the next
+  // buffer_line() has to idle() for a slot.
+  [[maybe_unused]] void fill_planner(const int32_t first_line, const float dx=1.0f, const uint8_t leave_free=0) {
     xyze_pos_t p = current_position;
-    for (uint8_t i = 0; i < BLOCK_BUFFER_SIZE - 1; i++) {
+    for (uint8_t i = 0; i < BLOCK_BUFFER_SIZE - 1 - leave_free; i++) {
       p.x += dx;
       set_parser_line(first_line + i);
       TEST_ASSERT_TRUE_MESSAGE(planner.buffer_line(p, 50.0f), "fill: buffer_line rejected");
     }
     set_parser_line(NO_LINE_NUMBER);
-    TEST_ASSERT_EQUAL(0, planner.moves_free());
+    TEST_ASSERT_EQUAL(leave_free, planner.moves_free());
     current_position = p;
   }
 
@@ -406,5 +410,39 @@ MARLIN_TEST(fastcmd, overlapping_cancel_and_pause_report_both_events) {
 
   reset_machine();
 }
+
+#if ENABLED(FWRETRACT)
+//
+// fwretract state after a cancel: G10 books current_retract/retracted before its E move is even
+// planned. If that block is among the ones the cancel drops, the firmware keeps claiming a
+// retract that never physically happened: resync_position_from_steppers() re-applies the offset
+// to the logical E and the next G11 over-recovers it. A cancel aborts the print, so forget it.
+//
+MARLIN_TEST(fastcmd, fast_cancel_forgets_unexecuted_retract) {
+  reset_machine();
+  fwretract.reset_retract_state();
+  TERN_(PREVENT_COLD_EXTRUSION, thermalManager.allow_cold_extrude = true);   // cold hotend here; M302 P1
+  fill_planner(500, 1.0f, 1);                       // leave one slot for the retract block itself
+  fwretract.retract(true);                          // books current_retract = 3 and queues the E-only move
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 3.0f, fwretract.current_retract[active_extruder]);
+  TEST_ASSERT_EQUAL_MESSAGE(0, planner.moves_free(), "retract block was not queued");
+  isr().arm_on_stop = true;
+
+  usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
+  run_gcode("G1 X80 F3000");                        // planner full -> nested fast_cancel(); the retract block is flushed
+  TEST_ASSERT_TRUE(moves_should_stop());
+  TEST_ASSERT_FALSE(planner.has_blocks_queued());
+
+  // Steppers never moved (fake ISR): no retract happened. Nothing may claim otherwise.
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, fwretract.current_retract[active_extruder]);
+  TEST_ASSERT_FALSE(fwretract.retracted[active_extruder]);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, fwretract.current_hop);
+  TEST_ASSERT_EQUAL_INT32_MESSAGE(stepper.position(E_AXIS), planner.position.e, "planner E must equal stepper E");
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, planner.get_axis_position_mm(E_AXIS), current_position.e);
+
+  TERN_(PREVENT_COLD_EXTRUSION, thermalManager.allow_cold_extrude = false);
+  reset_machine();
+}
+#endif // FWRETRACT
 
 #endif // TOYBOX_FAST_CMDS
