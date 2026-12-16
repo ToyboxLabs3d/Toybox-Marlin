@@ -174,7 +174,10 @@ void GcodeSuite::G30() {
       sync_plan_position();
     }
     if(isnan(measured_z)){
-      set_axis_unhomed(Z_AXIS);
+      // "homed" means homed at least once ever and should rarely become false again.
+      // With HOME_AFTER_DEACTIVATE, G28 O / homing_needed_error() look at the *trusted*
+      // bit, so set_axis_unhomed() did not actually force a re-home.
+      set_axis_untrusted(Z_AXIS);
     }
     #else // ENV_ALPHA4 not defined -- normal G30 impl
     const float measured_z = probe.probe_at_point(probepos, raise_after);
