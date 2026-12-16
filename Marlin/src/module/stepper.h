@@ -651,7 +651,12 @@ class Stepper {
           z_min_trusted = false;
           // set z to Z_MIN_POS here since enable may be called after reading of current_position.z
           current_position.z = Z_MIN_POS;
-          sync_plan_position();
+          // Every normal caller (M18/M84, finish_and_disable, idle timeout) synchronizes first, so
+          // the planner is empty here. The exception is kill()/minkill(): interrupts are off and the
+          // planner may be full; sync_plan_position() would then append a sync block and spin in
+          // get_next_free_block() forever (Z/E never powered off, no PSU-off, WDT reset instead of
+          // a held kill). Nothing can consume those blocks any more, so don't try to sync into them.
+          if (!planner.has_blocks_queued()) sync_plan_position();
         }
       #endif
       // TODO: DELTA should have "Z" state affect all (ABC) motors and treat "XY" on/off as meaningless
