@@ -2827,6 +2827,8 @@
 // Keep this off for printing: the host link is shared with M118 responses and the TX path blocks the
 // main loop when the buffer is full.
 //#define TOYBOX_DEBUG_FWRETRACT
+// Toybox: G60/G61 save/restore E bookkeeping dumps.
+//#define TOYBOX_DEBUG_G60_G61
 
 #if defined(ENV_ALPHA4) || defined(TBOX_TEST_ALPHA4_FWRETRACT)
 

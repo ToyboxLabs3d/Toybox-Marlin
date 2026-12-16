@@ -66,13 +66,18 @@ void GcodeSuite::G61(int16_t slot/*=-1*/) {
 
   if (slot < 0) slot = parser.byteval('S'); // int16_t: a slot >= 128 must stay positive so the range check below rejects it
 
+  #if ENABLED(TOYBOX_DEBUG_G60_G61)
+    #define SYNC_E_DEBUG(...) SERIAL_ECHOLNPGM(__VA_ARGS__)
+  #else
+    #define SYNC_E_DEBUG(...) NOOP
+  #endif
   #define SYNC_E(motion_e, planner_e) do { \
-    SERIAL_ECHOLNPGM("Restoring motion E to ", (motion_e), " from current_position.e ", \
+    SYNC_E_DEBUG("Restoring motion E to ", (motion_e), " from current_position.e ", \
         current_position.e, " new planner e pos (modifiers unapplied): ", (planner_e), \
         " current value (modifiers applied): ", planner.get_axis_position_mm(E_AXIS)); \
     current_position.e = (motion_e); \
     planner.set_e_position_mm(planner_e); \
-    SERIAL_ECHOLNPGM("Restored motion E to current_position.e ", \
+    SYNC_E_DEBUG("Restored motion E to current_position.e ", \
         current_position.e, " planner e pos to ", planner.get_axis_position_mm(E_AXIS)); \
   } while(0)
 

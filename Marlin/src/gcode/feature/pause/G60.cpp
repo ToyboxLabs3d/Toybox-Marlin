@@ -129,11 +129,13 @@ void GcodeSuite::G60() {
   #endif
 
   did_save_position.set(slot);
-  SERIAL_ECHOLNPGM("Save E position: current_position.e ", current_position.e, " planner e pos: ", planner.get_axis_position_mm(E_AXIS));
-  SERIAL_ECHOLNPGM("planner positions: ", planner.get_axis_position_mm(X_AXIS), ", ", 
-    planner.get_axis_position_mm(Y_AXIS), ", ", planner.get_axis_position_mm(Z_AXIS), 
-    ", ", planner.get_axis_position_mm(E_AXIS));
-  SERIAL_ECHOLNPGM("Stored planner e pos: ", stored_planner_e_position_mm[slot]);
+  #if ENABLED(TOYBOX_DEBUG_G60_G61)
+    SERIAL_ECHOLNPGM("Save E position: current_position.e ", current_position.e, " planner e pos: ", planner.get_axis_position_mm(E_AXIS));
+    SERIAL_ECHOLNPGM("planner positions: ", planner.get_axis_position_mm(X_AXIS), ", ",
+      planner.get_axis_position_mm(Y_AXIS), ", ", planner.get_axis_position_mm(Z_AXIS),
+      ", ", planner.get_axis_position_mm(E_AXIS));
+    SERIAL_ECHOLNPGM("Stored planner e pos: ", stored_planner_e_position_mm[slot]);
+  #endif
   report_stored_position(slot);
   // GcodeSuite::M209_report();
 }
