@@ -91,6 +91,11 @@
 
 #define TOYBOX_FAST_CMDS
 
+// Debug chatter for the fast-cancel/pause lifecycle (">> Fast Cancel", "Setting move stop
+// reason to"...). The protocol lines (fast-cancel-done, synced-after-stop, first_line_cleared)
+// and Error: lines are always printed.
+//#define TOYBOX_DEBUG_FAST_CMDS
+
 // @section serial
 
 /**

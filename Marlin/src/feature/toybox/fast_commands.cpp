@@ -99,7 +99,7 @@ static void synchronize_or_force_stop() {
  * the message "fast-cancel-done"
  */
 void fast_cancel(){
-    SERIAL_ECHOLNPGM(">> Fast Cancel");
+    TERN_(TOYBOX_DEBUG_FAST_CMDS, SERIAL_ECHOLNPGM(">> Fast Cancel"));
     TERN_(HAS_FILAMENT_SENSOR, report_overlap_with_runout(F("fast-cancel")));
     set_move_stop_reason(MoveStopReason::FastCancel);
     // Release any blocking wait (M109/M190 R, M0/M1, M226 ...) so the interrupted command unwinds
@@ -135,7 +135,7 @@ void fast_cancel(){
 void fast_pause(){
     TERN_(HAS_FILAMENT_SENSOR, report_overlap_with_runout(F("fast-pause")));
     set_move_stop_reason(MoveStopReason::FastPause);
-    SERIAL_ECHOLNPGM(">> Fast Pause");
+    TERN_(TOYBOX_DEBUG_FAST_CMDS, SERIAL_ECHOLNPGM(">> Fast Pause"));
     planner.need_to_clear = true; // seems prob broken. prob need something like decelerate_and_flush()
     clear_queue_and_serial();
     synchronize_or_force_stop();

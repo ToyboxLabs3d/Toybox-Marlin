@@ -300,7 +300,7 @@ void set_move_stop_reason(MoveStopReason reason) {
     // Report it; the new reason simply overwrites the old one.
     SERIAL_ECHOLN(F("Error: "), move_stop_reason_name(reason), F(" during "), move_stop_reason_name(move_stop_reason), F(" is not currently handled (move stop reason already set)"));
   }
-  SERIAL_ECHOLNPGM("Setting move stop reason to: ", static_cast<uint8_t>(reason));
+  TERN_(TOYBOX_DEBUG_FAST_CMDS, SERIAL_ECHOLNPGM("Setting move stop reason to: ", static_cast<uint8_t>(reason)));
   move_stop_reason = reason;
 }
 

@@ -189,7 +189,7 @@ MARLIN_TEST(fastcmd, g1_cancelled_inside_buffer_line_keeps_position_consistent) 
 
   TEST_ASSERT_TRUE_MESSAGE(moves_should_stop(), "stop reason should still be set until loop() clears it");
   TEST_ASSERT_FALSE_MESSAGE(planner.has_blocks_queued(), "planner should have been flushed");
-  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastCancel), static_cast<uint8_t>(get_move_stop_reason()));
 
   // The true stop position is the stepper position (0 here: the fake ISR doesn't count steps).
   const float stepper_x = planner.get_axis_position_mm(X_AXIS), stepper_y = planner.get_axis_position_mm(Y_AXIS);
@@ -263,7 +263,7 @@ MARLIN_TEST(fastcmd, command_arriving_before_fast_cancel_done_is_still_acknowled
 
   usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;
   loop();                                            // idle() handles the cancel (planner empty -> instant)
-  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+  TEST_ASSERT_EQUAL(EP_NO_CMD, usb_serial.emergency_state.fast_cancel_line_number.load());   // it was handled
 
   host_write("G92 X7\n");                            // arrives before the host could see fast-cancel-done
   loop();                                            // queue.advance() runs it; loop() then prints done
@@ -292,7 +292,7 @@ MARLIN_TEST(fastcmd, stop_reason_stays_set_until_interrupted_handler_unwinds) {
   usb_serial.emergency_state.fast_cancel_line_number = EP_CMD_WITHOUT_LINE_NUMBER;   // host sent M10004
   queue.advance();                                   // G1 -> buffer_line() -> idle() -> fast_cancel(), nested
 
-  TEST_ASSERT_TRUE(cap().contains(">> Fast Cancel"));
+  TEST_ASSERT_EQUAL(EP_NO_CMD, usb_serial.emergency_state.fast_cancel_line_number.load());   // it was handled
   TEST_ASSERT_TRUE_MESSAGE(moves_should_stop(), "reason must survive the unwinding of the interrupted handler");
   TEST_ASSERT_FALSE_MESSAGE(cap().contains("fast-cancel-done"), "done must not be printed from inside the handler");
   TEST_ASSERT_FLOAT_WITHIN(0.01f, planner.get_axis_position_mm(X_AXIS), current_position.x);
