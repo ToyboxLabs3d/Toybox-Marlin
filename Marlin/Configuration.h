@@ -2139,7 +2139,10 @@
  */
 #ifdef ENV_CHARLIE
   // #define FILAMENT_RUNOUT_SENSOR
-  // #define HAS_FAKE_RUNOUT_PIN
+  #if ENABLED(FILAMENT_RUNOUT_SENSOR)
+    // Charlie's hall sensor is sampled by ADC (FIL_HALL_PIN); the runout "pin" is a software state.
+    #define HAS_FAKE_RUNOUT_PIN
+  #endif
 #endif
 #if ENABLED(FILAMENT_RUNOUT_SENSOR)
   #define FIL_RUNOUT_ENABLED_DEFAULT true // Enable the sensor on startup. Override with M412 followed by M500.

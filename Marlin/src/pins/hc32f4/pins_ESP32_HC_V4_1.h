@@ -122,6 +122,12 @@
     #error "This board requires HAS_FAKE_RUNOUT_PIN to have a runnout sensor"
   #endif
   #define FIL_RUNOUT_PIN TB_FAKE_FIL_RUNOUT_PIN 
+  // The fake runout pin is driven from the hall sensor ADC (temperature.cpp Prepare_HALL_ADC /
+  // MarlinHAL::idletask()). Without FIL_HALL_PIN, HAS_HALL_SENSOR is undefined, the ADC is never
+  // sampled and the sensor can never report a runout. (Dropped in e54a6182; as at tag 214.)
+  #ifdef ENV_CHARLIE
+    #define FIL_HALL_PIN                    PA5   // HALL
+  #endif
 #endif
 #ifdef FIL_HALL_PIN
   #define HAS_HALL_SENSOR                   1
