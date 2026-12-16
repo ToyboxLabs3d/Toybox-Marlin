@@ -98,7 +98,10 @@ void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
     const float echange = destination.e - current_position.e;
     const bool is_retract = echange < 0.0f;
     const bool is_emove = echange != 0.0f;
-    const bool is_only_emove = is_emove && !parser.seen(STR_AXES_MAIN);
+    // Toybox Alex: L M N / P Q R also command X/Y/Z motion, so a move carrying any of
+    // them is NOT an E-only move (otherwise autoretract converts it to G10/G11 and
+    // returns before the min-move block, silently dropping the XYZ part).
+    const bool is_only_emove = is_emove && !parser.seen(STR_AXES_MAIN) && !parser.seen("LMNPQR");
 
     #ifdef TBOX_ADV_AUTORETRACT
     bool need_to_track = is_emove;

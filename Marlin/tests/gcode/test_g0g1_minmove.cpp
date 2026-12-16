@@ -204,3 +204,28 @@ MARLIN_TEST(g0g1_minmove, R_on_untrusted_z_overrides_safe_mode) {
   run_gcode("G1 S Z-100 R1");       // trusted: clamp to R (then soft endstops)
   TEST_ASSERT_EQUAL_FLOAT(1.0f, current_position.z);
 }
+
+// ---------------------------------------------------------------------------
+// Fixes
+// ---------------------------------------------------------------------------
+
+#if ALL(FWRETRACT, FWRETRACT_AUTORETRACT)
+
+  // A move that carries only min-move/min-pos letters plus E must not be
+  // classified as "E-only" by the autoretract code. In NORMAL autoretract
+  // mode an E-only move is converted to G10/G11 and G0_G1 returns before the
+  // min-move block, so the commanded Z motion would be silently dropped.
+  MARLIN_TEST(g0g1_minmove, min_move_with_E_is_not_an_e_only_move) {
+    motion_setup(0, 0, 10);
+    run_gcode("M209 S1");           // NORMAL (non-advanced) autoretract
+    TEST_ASSERT_TRUE(fwretract.autoretract_enabled);
+    run_gcode("G1 N-2 E-1");        // same as "G1 Z8 E-1" — must not be a retract
+    TEST_ASSERT_EQUAL_FLOAT(8.0f, current_position.z);
+    run_gcode("G1 R12 E-1");
+    TEST_ASSERT_EQUAL_FLOAT(12.0f, current_position.z);
+    run_gcode("G1 L3 E-1");
+    TEST_ASSERT_EQUAL_FLOAT(3.0f, current_position.x);
+    fwretract.autoretract_enabled = false;
+  }
+
+#endif
