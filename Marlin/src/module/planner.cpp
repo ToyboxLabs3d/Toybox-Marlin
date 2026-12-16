@@ -1689,9 +1689,18 @@ void Planner::decelerate_and_flush() {
       uint8_t first_move = first_nonbusy;
       float remaining_speed_sqr = 0.0f;
       for (uint8_t index = first_nonbusy; index != block_buffer_head; index = next_block_index(index)) {
-        if (block_buffer[index].is_move()) {
+        block_t * const block = &block_buffer[index];
+        if (block->is_move()) {
           first_move = index;
-          remaining_speed_sqr = block_buffer[index].entry_speed_sqr;
+          remaining_speed_sqr = block->entry_speed_sqr;
+          // entry_speed_sqr can under-report the speed this block really starts at. When a block
+          // is added after its predecessor is already busy, recalculate_trapezoids() leaves
+          // entry_speed_sqr at min_entry_speed_sqr but hands it the busy block's final_rate as
+          // initial_rate (the "planner fell behind" path), and that is the rate the ISR will run.
+          // With a high safe-exit hint on the busy block (G2/G3 arcs) the gap is the full arc
+          // speed. Size the stop from whichever is larger.
+          if (block->initial_rate)
+            NOLESS(remaining_speed_sqr, sq(float(block->initial_rate) / block->steps_per_mm));
           break;
         }
       }
