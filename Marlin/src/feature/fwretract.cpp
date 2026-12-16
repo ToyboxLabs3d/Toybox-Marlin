@@ -45,6 +45,15 @@ FWRetract fwretract; // Single instance - this calls the constructor
   #error "TBOX_ADV_AUTORETRACT is not compatible with multiple extruders"
 #endif
 
+#ifdef TBOX_ADV_AUTORETRACT
+  // Keep all retracted_amnt math in float regardless of how the Configuration literals are written
+  // (an unsuffixed 1.4 is a double: it promotes every compare/constrain to soft-double and a float
+  // clamped to 1.4 is never ">= 1.4" as a double, so the "already at max" guards can't fire).
+  static constexpr float TBOX_MAX_PERMITTED_RETRACT_MM    = float(TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH);
+  static constexpr float TBOX_MAX_CONSIDERED_RETRACTED_MM = float(TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED);
+  static constexpr float TBOX_RETRACT_LENGTH_MM           = float(RETRACT_LENGTH);
+#endif
+
 // private:
 
 #if HAS_MULTI_EXTRUDER
@@ -143,17 +152,17 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 
     if(autoretract_mode == AutoRetractMode::ADVANCED) {
       // don't G10 retract past RETRACT_LENGTH
-      const float e_move_for_retract = - _MAX(0.0f, RETRACT_LENGTH - retracted_amnt);
+      const float e_move_for_retract = - _MAX(0.0f, TBOX_RETRACT_LENGTH_MM - retracted_amnt);
       const float attempted_e_move = retracting ? e_move_for_retract : retracted_amnt;
 
       const float old_retracted_amnt = retracted_amnt;
 
-      if(retracting && retracted_amnt >= TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH){
+      if(retracting && retracted_amnt >= TBOX_MAX_PERMITTED_RETRACT_MM){
         SERIAL_ECHOLNPGM("Retracted amount super high, pressumably we got into this state while advance-autoretract was off.");
         return;
       }
       retracted_amnt -= attempted_e_move;
-      retracted_amnt = constrain(retracted_amnt, 0.0f, TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH);
+      retracted_amnt = constrain(retracted_amnt, 0.0f, TBOX_MAX_PERMITTED_RETRACT_MM);
 
       if(retracted_amnt < 0.0001f && retracted_amnt > -0.0001f){
         // rounding error fix.
@@ -348,11 +357,11 @@ void FWRetract::clamp_move(){
     // Toybox Alex: retracted_amnt might be greater than TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH
     // if there were moves when we were not in advanced autoretract mode. retracted_amnt should never be
     // less than zero though.
-    if(retracted_amnt >= TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH && e_retraction > 0.0f){
+    if(retracted_amnt >= TBOX_MAX_PERMITTED_RETRACT_MM && e_retraction > 0.0f){
       SERIAL_ECHOLNPGM("clamp_move() retracting but already beyond max permitted. ignoring.");
       delta_retracted_amnt = 0.0f;
     } else {
-      retracted_amnt = constrain(retracted_amnt + e_retraction, 0.0f, TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH);
+      retracted_amnt = constrain(retracted_amnt + e_retraction, 0.0f, TBOX_MAX_PERMITTED_RETRACT_MM);
       delta_retracted_amnt = retracted_amnt - start_retracted_amnt;
     }
     const float amnt_reduced = e_retraction - delta_retracted_amnt;
@@ -386,7 +395,7 @@ void FWRetract::track_change(const float e_move){
     //   " current_retract[active_extruder]: ", current_retract[active_extruder],
     //   " retracted[active_extruder]: ", AS_DIGIT(retracted[active_extruder]));
 
-  retracted_amnt = constrain(retracted_amnt - e_move, 0.0f, TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED);
+  retracted_amnt = constrain(retracted_amnt - e_move, 0.0f, TBOX_MAX_CONSIDERED_RETRACTED_MM);
 
   if(retracted_amnt < 0.0001f && retracted_amnt > -0.0001f){
     retracted_amnt = 0.0f; // rounding error fix
