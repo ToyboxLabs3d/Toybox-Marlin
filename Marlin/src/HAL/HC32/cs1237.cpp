@@ -34,6 +34,9 @@
 
 #define INITIAL_ZERO_VALUE (-1351)
 
+// CS1237 config register: REF on, 640 Hz, PGA 128, channel A (table above _write_config()).
+static constexpr uint8_t config_value = 0x2c;
+
 #if Z_MIN_PROBE_ENDSTOP_HIT_STATE == LOW
     #define FAKE_PROBE_PIN_NOT_TRIGGERED 1
     #define FAKE_PROBE_PIN_TRIGGERED 0
@@ -412,8 +415,6 @@ void CS1237::clear_trigger_state() {
  *  0x2c    //REF输出开启，输出640hz    PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 640Hz output, PGA=128 [effective 20-bit], channel A)
  *  0x3c    //REF输出开启，输出1280hz   PGA=128(有效分辨率为20bit)  通道A  *  (REF on, 1280Hz output, PGA=128 [effective 20-bit], channel A)
 *************************************************************************/
-
-static constexpr uint8_t config_value = 0x2c;
 
 int CS1237::_write_config() {
 
