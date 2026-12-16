@@ -1807,17 +1807,18 @@ void Planner::decelerate_and_flush() {
     }
   }
 
-  if (was_enabled) {
-    stepper.wake_up();
-  }
-
-  // Re-plan the kept tail to decelerate to zero (ISR live: busy block untouched, and a flagged
-  // block is never run mid-recompute - get_current_block returns nullptr and the ISR retries).
+  // Re-plan the kept tail to decelerate to zero before the ISR is released. Every kept move is
+  // still flagged recalculate, and a flagged move is never started (get_current_block returns
+  // nullptr and the ISR retries 1 ms later). Doing this live, after wake_up(), left a window in
+  // which the busy block could finish and the ISR idle for that 1 ms on the first kept move -
+  // a mid-motion dropout at speed. Bounded work (reverse_pass returns at the first kernel,
+  // then at most BLOCK_BUFFER_SIZE trapezoids), no blocking calls.
   if (do_recalculate && movesplanned()) {
     recalculate(0.0f);
-    if (was_enabled) {
-      stepper.wake_up();   // in case the ISR idled on a still-flagged block while recalculate ran
-    }
+  }
+
+  if (was_enabled) {
+    stepper.wake_up();
   }
 }
 
