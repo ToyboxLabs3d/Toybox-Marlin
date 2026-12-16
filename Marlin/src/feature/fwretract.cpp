@@ -143,7 +143,7 @@ void FWRetract::retract(const bool retracting E_OPTARG(bool swapping/*=false*/))
 
     if(autoretract_mode == AutoRetractMode::ADVANCED) {
       // don't G10 retract past RETRACT_LENGTH
-      const float e_move_for_retract = - max(0.0f, RETRACT_LENGTH - retracted_amnt);
+      const float e_move_for_retract = - _MAX(0.0f, RETRACT_LENGTH - retracted_amnt);
       const float attempted_e_move = retracting ? e_move_for_retract : retracted_amnt;
 
       const float old_retracted_amnt = retracted_amnt;
