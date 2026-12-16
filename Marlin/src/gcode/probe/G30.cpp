@@ -118,7 +118,16 @@ void GcodeSuite::G30() {
       const float targetZ = zoffs + Z_PROBE_LOW_POINT; // FIXME(Toybox Alex): Make Z_PROBE_LOW_POINT lower
 
       // 4. 执行单次慢速下探 (Perform a single slow probe move downward)
+      endstops.hit_on_purpose();   // no stale hit bits from an earlier move
       do_blocking_move_to_z(targetZ, MMM_TO_MMS(Z_PROBE_FEEDRATE_SLOW));
+
+      // Did the probe actually stop the move? Use the hit latched by the endstop ISR
+      // (as Probe::probe_down_to_z does), not the live pin: the median can already have
+      // relaxed below the threshold / been cleared by a "negative spike" by the time we
+      // look (-> spurious NAN), or -- if the move ran all the way to Z_PROBE_LOW_POINT
+      // without stopping -- the pin can read TRIGGERED only after the fact (-> the low
+      // point reported as the bed, and with H the Z zero set up to 7.5 mm too low).
+      const bool probe_stopped_move = TEST(endstops.trigger_state(), Z_MIN_PROBE);
 
       // 5. 根据触发状态计算实际高度 (Compute actual height based on trigger state) -- measured_z is an absolute z position
       const xyze_pos_t real_pos = get_current_position_from_steppers();
@@ -135,7 +144,9 @@ void GcodeSuite::G30() {
       // SERIAL_ECHOPGM(" E:", current_position.e);
       // SERIAL_ECHOLNPGM("");
       
-      measured_z = PROBE_TRIGGERED() ? real_pos.z + probe.offset.z : NAN;
+      measured_z = probe_stopped_move ? real_pos.z + probe.offset.z : NAN;
+      if (!probe_stopped_move)
+        SERIAL_ECHOLNPGM("Error: G30: no probe trigger down to Z", targetZ, " (live pin ", PROBE_TRIGGERED() ? "TRIGGERED" : "open", ")");
       if(homing_hack && !isnan(measured_z)){
         // #define FAKE_TEST_Z_OFFSET
         #ifdef FAKE_TEST_Z_OFFSET
