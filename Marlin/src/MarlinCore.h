@@ -37,6 +37,7 @@
 
   void set_move_stop_reason(MoveStopReason reason);
   MoveStopReason get_move_stop_reason();
+  FSTR_P move_stop_reason_name(const MoveStopReason reason);
   bool moves_should_stop();
   
 #endif

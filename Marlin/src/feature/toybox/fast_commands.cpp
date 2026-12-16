@@ -22,6 +22,17 @@ void clear_queue_and_serial(){
 }
 #endif
 
+#if HAS_FILAMENT_SENSOR
+// on_filament_runout() spends ~1 s in idle() before it clears anything, so a fast-cancel/pause
+// can arrive in the middle of it (and vice versa). Neither combination is handled; report it.
+static bool runout_handling_in_progress = false;
+
+static void report_overlap_with_runout(FSTR_P const event) {
+  if (runout_handling_in_progress)
+    SERIAL_ECHOLN(F("Error: "), event, F(" during filament runout is not currently handled"));
+}
+#endif
+
 #if ENABLED(TOYBOX_FAST_CMDS)
 
 /**
@@ -86,6 +97,7 @@ static void synchronize_or_force_stop() {
  */
 void fast_cancel(){
     SERIAL_ECHOLNPGM(">> Fast Cancel");
+    TERN_(HAS_FILAMENT_SENSOR, report_overlap_with_runout(F("fast-cancel")));
     set_move_stop_reason(MoveStopReason::FastCancel);
     // Release any blocking wait (M109/M190 R, M0/M1, M226 ...) so the interrupted command unwinds
     // and loop() can print "fast-cancel-done" promptly, the same way M108 does. M190 R with
@@ -114,6 +126,7 @@ void fast_cancel(){
  * the message "synced-after-stop"
  */
 void fast_pause(){
+    TERN_(HAS_FILAMENT_SENSOR, report_overlap_with_runout(F("fast-pause")));
     set_move_stop_reason(MoveStopReason::FastPause);
     SERIAL_ECHOLNPGM(">> Fast Pause");
     planner.need_to_clear = true; // seems prob broken. prob need something like decelerate_and_flush()
@@ -133,6 +146,12 @@ void fast_pause(){
 #if HAS_FILAMENT_SENSOR
 void on_filament_runout(){
     SERIAL_ECHO_MSG("filament_runout");
+    report_overlap_with_runout(F("filament runout"));
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      if (moves_should_stop())
+        SERIAL_ECHOLN(F("Error: filament runout during "), move_stop_reason_name(get_move_stop_reason()), F(" is not currently handled"));
+    #endif
+    runout_handling_in_progress = true;
     // stop_after_current_line();
     planner.need_to_clear = true;
 
@@ -146,6 +165,7 @@ void on_filament_runout(){
     planner.synchronize();
     planner.process_cleared_lines();
     resync_position_from_steppers();   // same ISR-side clear as fast_pause(): adopt the true stop
+    runout_handling_in_progress = false;
     // SERIAL_ECHO_MSG("synchronized planner after runout event");
 }
 #endif // HAS_FILAMENT_SENSOR

@@ -286,9 +286,19 @@ MarlinState marlin_state = MarlinState::MF_INITIALIZING;
 #if ENABLED(TOYBOX_FAST_CMDS)
 static MoveStopReason move_stop_reason = MoveStopReason::None;
 
+FSTR_P move_stop_reason_name(const MoveStopReason reason) {
+  switch (reason) {
+    case MoveStopReason::FastCancel: return F("fast-cancel");
+    case MoveStopReason::FastPause:  return F("fast-pause");
+    default:                         return F("none");
+  }
+}
+
 void set_move_stop_reason(MoveStopReason reason) {
   if(move_stop_reason != MoveStopReason::None && reason != MoveStopReason::None){
-    SERIAL_ECHOLNPGM("Error: Move stop reason already set. New: ", static_cast<uint8_t>(reason), " Old: ", static_cast<uint8_t>(move_stop_reason));
+    // Overlapping cancel/pause: the ESP32 is responsible for never sending both at once.
+    // Report it; the new reason simply overwrites the old one.
+    SERIAL_ECHOLN(F("Error: "), move_stop_reason_name(reason), F(" during "), move_stop_reason_name(move_stop_reason), F(" is not currently handled (move stop reason already set)"));
   }
   SERIAL_ECHOLNPGM("Setting move stop reason to: ", static_cast<uint8_t>(reason));
   move_stop_reason = reason;

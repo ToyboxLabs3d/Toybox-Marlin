@@ -386,4 +386,25 @@ MARLIN_TEST(fastcmd, interrupted_homing_marks_axis_untrusted_but_still_homed) {
   #endif
 }
 
+//
+// Overlapping events: a pause arriving while a cancel is in progress (or vice versa) is the
+// host's fault and is not handled; the error must say which two events overlapped.
+//
+MARLIN_TEST(fastcmd, overlapping_cancel_and_pause_report_both_events) {
+  reset_machine();
+
+  set_move_stop_reason(MoveStopReason::FastCancel);
+  set_move_stop_reason(MoveStopReason::FastPause);
+  TEST_ASSERT_TRUE_MESSAGE(cap().contains("Error: fast-pause during fast-cancel is not currently handled"),
+                           "overlap error must name both events");
+  TEST_ASSERT_EQUAL(static_cast<uint8_t>(MoveStopReason::FastPause), static_cast<uint8_t>(get_move_stop_reason()));
+
+  cap().clear();
+  set_move_stop_reason(MoveStopReason::None);       // finishing a stop is never an overlap
+  set_move_stop_reason(MoveStopReason::FastCancel);
+  TEST_ASSERT_FALSE(cap().contains("Error:"));
+
+  reset_machine();
+}
+
 #endif // TOYBOX_FAST_CMDS
