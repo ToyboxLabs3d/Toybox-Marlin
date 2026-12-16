@@ -428,10 +428,12 @@ void CS1237::clear_trigger_state() {
 
 
 
+ // Present the bit before the rising edge so it is valid on both SCLK edges (the reference
+ // driver does the same); it used to be set mid-pulse, i.e. only guaranteed at the falling edge.
  void CS1237::_write_bit(uint8_t bit) {
+    _drdy_write(bit);
     _sck_write(1);
     delay_us(CS1237_MINI_PLUSE_US);
-    _drdy_write(bit);
     _sck_write(0);
     delay_us(CS1237_MINI_PLUSE_US);
 }
@@ -503,18 +505,8 @@ int CS1237::_write_config() {
     uint8_t data = config_value;
 	for(int i=0; i < 8; i++)
 	{
-		_sck_write(1);
-		delay_us(CS1237_MINI_PLUSE_US);
-
-		if(data & 0x80)
-			_drdy_write(1);
-		else
-			_drdy_write(0);
-
+		_write_bit((data & 0x80) ? 1 : 0);
 		data <<= 1;
-
-		_sck_write(0);
-		delay_us(CS1237_MINI_PLUSE_US);
 	}
 
     //第46个脉冲结束，并释放引脚 (End of pulse 46; release the pin)
@@ -550,17 +542,17 @@ uint8_t CS1237::_read_config() {
         delay_us(CS1237_MINI_PLUSE_US);
     }
 
-    //第30~36个脉冲，写配置寄存器 (Pulses 30-36, write configuration register)
+    // Pulses 30-36: 7-bit "read register" command 0x56 = 1010110 (MSB first).
+    // Toybox: this used to clock out 8 bits (1,0,1,0,1,0,1,0 = 0x55 + a stray clock), which the
+    // chip does not recognise, so the read-back always returned the idle-high line (0x01) and
+    // config verification never worked. The write command (0x65) below it was always right.
     _drdy_mode_set(CS1237_DOUT_OUTPUT);
-    _write_bit(1);
-    _write_bit(0);
-    _write_bit(1);
-    _write_bit(0);
-    _write_bit(1);
-    _write_bit(0);
-    _write_bit(1);
-    _write_bit(0);
+    constexpr uint8_t read_cmd = 0x56;
+    for (int8_t b = 6; b >= 0; b--) {
+        _write_bit((read_cmd >> b) & 0x01);
+    }
 
+    // Pulse 37: the chip switches DOUT to output
     _sck_write(1);
     delay_us(CS1237_MINI_PLUSE_US);
     _sck_write(0);
@@ -568,17 +560,18 @@ uint8_t CS1237::_read_config() {
 
     _drdy_mode_set(CS1237_DOUT_INTPUT);
 
+    // Pulses 38-45: register value, MSB first; the chip shifts on the rising edge, sample while high
+    // (same as the 24-bit data read in get_raw_data()).
     for(i=0; i < 8; i++)
     {
 		_sck_write(1);
 		delay_us(CS1237_MINI_PLUSE_US);
-		_sck_write(0);
-		delay_us(CS1237_MINI_PLUSE_US);
-
         data <<= 1;
         if(_drdy_read() == 1) {
           data++;
         }
+		_sck_write(0);
+		delay_us(CS1237_MINI_PLUSE_US);
     }
 
     _sck_write(1);
