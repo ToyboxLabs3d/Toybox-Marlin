@@ -434,7 +434,7 @@ void CS1237::check_trigger_state()
     if(_fake_probe_pin_state == FAKE_PROBE_PIN_TRIGGERED
         && prev_fake_pin_state != FAKE_PROBE_PIN_TRIGGERED
     ) {
-            SERIAL_ECHOLN("CS1237: Triggered. Value: ", value, " abs diff: ", abs_diff, " Sign: ", sign, " zero: ", _zero_val);
+            CS1237_DEBUG_ECHOLN("CS1237: Triggered. Value: ", value, " abs diff: ", abs_diff, " Sign: ", sign, " zero: ", _zero_val);
     }
 }
 

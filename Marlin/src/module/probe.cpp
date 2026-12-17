@@ -791,7 +791,6 @@ float Probe::run_z_probe(const bool sanity_check/*=true*/, const_float_t z_min_p
   // For known Z probe below the expected trigger point, otherwise -10mm lower.
   const float z_probe_low_point = zoffs + z_min_point -float((!axis_is_trusted(Z_AXIS)) * 10);
   // if (DEBUGGING(LEVELING)) DEBUG_ECHOLNPGM("Probe Low Point: ", z_probe_low_point);
-  SERIAL_ECHOLNPGM("Probe Low Point: ", z_probe_low_point);
 
   // Double-probing does a fast probe followed by a slow probe
   #if TOTAL_PROBING == 2
