@@ -58,7 +58,21 @@ extern xyze_pos_t destination;
  * R min desired Z abs position (overrides normal Z move calculation if necessary)
  */
 void GcodeSuite::G0_G1(TERN_(HAS_FAST_MOVES, const bool fast_move/*=false*/)) {
-  if (!MOTION_CONDITIONS) return;
+  #if ENABLED(NO_MOTION_BEFORE_HOMING)
+    // Toybox Alex: only require homing for the axes this move actually touches. Stock
+    // MOTION_CONDITIONS checks every axis, which also refuses E-only moves (filament
+    // load/unload, retracts) whenever XYZ were disabled and are untrusted.
+    if (!IsRunning()) return;
+    main_axes_bits_t moved_axes = 0;
+    if (parser.seen_test('X') || parser.seenval('L') || parser.seenval('P')) SBI(moved_axes, X_AXIS);
+    if (parser.seen_test('Y') || parser.seenval('M') || parser.seenval('Q')) SBI(moved_axes, Y_AXIS);
+    if (parser.seen_test('Z') || parser.seenval('N') || parser.seenval('R')) SBI(moved_axes, Z_AXIS);
+    // S (safe mode) already skips untrusted axes on its own, so a safe move with a mix of
+    // trusted/untrusted axes must still move the trusted ones instead of being refused whole.
+    if (moved_axes && !parser.boolval('S') && homing_needed_error(moved_axes)) return;
+  #else
+    if (!MOTION_CONDITIONS) return;
+  #endif
 
   #if ENABLED(TOYBOX_FAST_CMDS)
     // A fast-cancel is in progress; return before mutating any retract/hop state for a move we won't run.

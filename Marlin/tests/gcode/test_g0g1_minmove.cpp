@@ -194,8 +194,8 @@ MARLIN_TEST(g0g1_minmove, safe_mode_not_bypassed_by_R_on_untrusted_z) {
   TEST_ASSERT_EQUAL_FLOAT(Z_MIN_POS, current_position.z);
   run_gcode("G1 S R0");
   TEST_ASSERT_EQUAL_FLOAT(Z_MIN_POS, current_position.z);
-  run_gcode("G1 Z60 R0");           // without S the move is allowed
-  TEST_ASSERT_EQUAL_FLOAT(60.0f, current_position.z);
+  run_gcode("G1 Z60 R0");           // without S: allowed, unless NO_MOTION_BEFORE_HOMING refuses untrusted Z
+  TEST_ASSERT_EQUAL_FLOAT(TERN(NO_MOTION_BEFORE_HOMING, Z_MIN_POS, 60.0f), current_position.z);
   set_axis_trusted(Z_AXIS);
   run_gcode("G1 S Z-100 R1");       // trusted: clamp to R (then soft endstops)
   TEST_ASSERT_EQUAL_FLOAT(1.0f, current_position.z);
@@ -242,11 +242,18 @@ MARLIN_TEST(g0g1_minmove, conflicting_flags_do_not_move_axis) {
 }
 
 // S is a flag parameter: "S" and "S1" enable safe mode, "S0" disables it.
+// With NO_MOTION_BEFORE_HOMING an untrusted X is refused outright without S, so
+// prove S0 != safe mode the other way round: safe mode clamps to the soft
+// endstops, a plain move is clamped too but only once soft endstops are on.
 MARLIN_TEST(g0g1_minmove, S0_does_not_enable_safe_mode) {
   motion_setup(0, 0, 0);
   set_axis_untrusted(X_AXIS);
   run_gcode("G1 S0 X10");
+  TEST_ASSERT_EQUAL_FLOAT(TERN(NO_MOTION_BEFORE_HOMING, 0.0f, 10.0f), current_position.x);
+  set_axis_trusted(X_AXIS);
+  run_gcode("G1 S0 X10");
   TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  set_axis_untrusted(X_AXIS);
   run_gcode("G1 S1 X20");
   TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
   run_gcode("G1 S X20");
@@ -274,12 +281,14 @@ MARLIN_TEST(g0g1_minmove, S0_does_not_enable_safe_mode) {
     run_gcode("G1 X35 P30");                  // X35 logical = native 25 ≥ floor
     TEST_ASSERT_EQUAL_FLOAT(25.0f, current_position.x);
 
-    set_axis_untrusted(Z_AXIS);               // untrusted Z: floor = min(cur, R) in native
-    run_gcode("G1 R5");                       // logical 5 = native 0 = cur → no move
-    TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.z);
-    run_gcode("G1 Z20 R5");                   // Z20 logical = native 15
-    TEST_ASSERT_EQUAL_FLOAT(15.0f, current_position.z);
-    set_axis_trusted(Z_AXIS);
+    #if DISABLED(NO_MOTION_BEFORE_HOMING)     // (otherwise untrusted Z is refused without S)
+      set_axis_untrusted(Z_AXIS);             // untrusted Z: floor = min(cur, R) in native
+      run_gcode("G1 R5");                     // logical 5 = native 0 = cur → no move
+      TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.z);
+      run_gcode("G1 Z20 R5");                 // Z20 logical = native 15
+      TEST_ASSERT_EQUAL_FLOAT(15.0f, current_position.z);
+      set_axis_trusted(Z_AXIS);
+    #endif
     run_gcode("G1 Z0 R10");                   // trusted: floor logical 10 = native 5
     TEST_ASSERT_EQUAL_FLOAT(5.0f, current_position.z);
 
@@ -301,14 +310,16 @@ MARLIN_TEST(g0g1_minmove, min_abs_pos_on_untrusted_xy_uses_z_rule) {
   TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.x);
   TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.y);
   TEST_ASSERT_EQUAL_FLOAT(50.0f, current_position.z);
+  // NO_MOTION_BEFORE_HOMING refuses the whole move on untrusted axes without S
+  constexpr float moved = TERN(NO_MOTION_BEFORE_HOMING, 50.0f, 10.0f);
   run_gcode("G1 X5 Y5 Z5 P10 Q10 R10");           // asked 5, floor 10 → 10 on every axis
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.z);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.x);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.y);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.z);
   run_gcode("G1 S X60 Y60 Z60 P0 Q0 R0");         // S + untrusted: nothing moves
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);
-  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.z);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.x);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.y);
+  TEST_ASSERT_EQUAL_FLOAT(moved, current_position.z);
   set_axis_trusted(X_AXIS);
   set_axis_trusted(Y_AXIS);
   set_axis_trusted(Z_AXIS);
