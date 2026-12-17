@@ -435,6 +435,9 @@ MARLIN_TEST(fastcmd, overlapping_cancel_and_pause_report_both_events) {
 MARLIN_TEST(fastcmd, fast_cancel_forgets_unexecuted_retract) {
   reset_machine();
   fwretract.reset_retract_state();
+  #ifdef TBOX_ADV_AUTORETRACT
+    fwretract.track_change(TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED);   // reset assumes fully retracted; G10 would be a no-op
+  #endif
   TERN_(PREVENT_COLD_EXTRUSION, thermalManager.allow_cold_extrude = true);   // cold hotend here; M302 P1
   fill_planner(500, 1.0f, 1);                       // leave one slot for the retract block itself
   const float rl = fwretract.settings.retract_length;
@@ -450,7 +453,14 @@ MARLIN_TEST(fastcmd, fast_cancel_forgets_unexecuted_retract) {
 
   // Steppers never moved (fake ISR): no retract happened. Nothing may claim otherwise.
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, fwretract.current_retract[active_extruder]);
-  TEST_ASSERT_FALSE(fwretract.retracted[active_extruder]);
+  #ifdef TBOX_ADV_AUTORETRACT
+    // ...except the physical tracker, which deliberately assumes "as retracted as we ever get" so
+    // the cool-down/cancel retracts that follow can't stack up and lose the filament.
+    TEST_ASSERT_TRUE(fwretract.retracted[active_extruder]);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED, fwretract.get_retracted_amnt());
+  #else
+    TEST_ASSERT_FALSE(fwretract.retracted[active_extruder]);
+  #endif
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, fwretract.current_hop);
   TEST_ASSERT_EQUAL_INT32_MESSAGE(stepper.position(E_AXIS), planner.position.e, "planner E must equal stepper E");
   TEST_ASSERT_FLOAT_WITHIN(0.001f, planner.get_axis_position_mm(E_AXIS), current_position.e);
