@@ -324,3 +324,28 @@ MARLIN_TEST(g0g1_minmove, min_abs_pos_on_untrusted_xy_uses_z_rule) {
   set_axis_trusted(Y_AXIS);
   set_axis_trusted(Z_AXIS);
 }
+
+// G92 T marks the given axes (all if none) trusted without moving so jog
+// screens can G0/G1 after an M18 (HOME_AFTER_DEACTIVATE).
+MARLIN_TEST(g0g1_minmove, g92_t_trusts_axes_without_motion) {
+  motion_setup(0, 0, 0);
+  set_axis_untrusted(X_AXIS);
+  set_axis_untrusted(Y_AXIS);
+  set_axis_untrusted(Z_AXIS);
+  run_gcode("G92 X0 T");
+  TEST_ASSERT_TRUE(axis_is_trusted(X_AXIS));
+  TEST_ASSERT_FALSE(axis_is_trusted(Y_AXIS));
+  TEST_ASSERT_FALSE(axis_is_trusted(Z_AXIS));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, current_position.x);
+  run_gcode("G1 X10");
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);
+  run_gcode("G1 Y10");
+  TEST_ASSERT_EQUAL_FLOAT(TERN(NO_MOTION_BEFORE_HOMING, 0.0f, 10.0f), current_position.y);
+  run_gcode("G92 T");
+  TEST_ASSERT_TRUE(axis_is_trusted(Y_AXIS));
+  TEST_ASSERT_TRUE(axis_is_trusted(Z_AXIS));
+  TEST_ASSERT_TRUE(all_axes_homed());
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.x);   // T alone moves/changes nothing
+  run_gcode("G1 Y10");
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, current_position.y);
+}
