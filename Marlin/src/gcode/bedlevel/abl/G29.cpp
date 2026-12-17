@@ -508,14 +508,6 @@ G29_TYPE GcodeSuite::G29() {
 
       do_blocking_move_to(safe_position);
     #endif // HAS_SAFE_BED_LEVELING
-    #ifdef ENV_ALPHA4
-      if (!cs1237.set_zero()) {
-        SERIAL_ECHOLNPGM("Error: G29 aborted, CS1237 load cell not responding");
-        set_axis_untrusted(Z_AXIS);
-        if (!faux) restore_feedrate_and_scaling();
-        G29_RETURN(false, true);
-      }
-    #endif
     // Disable auto bed leveling during G29.
     // Be formal so G29 can be done successively without G28.
     if (!no_action) set_bed_leveling_enabled(false);
@@ -526,6 +518,18 @@ G29_TYPE GcodeSuite::G29() {
     #elif HAS_BED_PROBE
       if (probe.deploy()) { // (returns true on deploy failure)
         set_bed_leveling_enabled(abl.reenable);
+        G29_RETURN(false, true);
+      }
+    #endif
+    #ifdef ENV_ALPHA4
+      // Tare after deploy() raised Z: taring with the nozzle still pressed into the bed captures
+      // a loaded zero (negative-spike spam after the raise, trigger threshold on top of the preload).
+      if (!cs1237.set_zero()) {
+        SERIAL_ECHOLNPGM("Error: G29 aborted, CS1237 load cell not responding");
+        set_axis_untrusted(Z_AXIS);
+        probe.stow();
+        set_bed_leveling_enabled(abl.reenable);
+        if (!faux) restore_feedrate_and_scaling();
         G29_RETURN(false, true);
       }
     #endif

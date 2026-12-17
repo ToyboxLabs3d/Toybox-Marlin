@@ -71,13 +71,7 @@ void GcodeSuite::G30() {
   if (probe.can_reach(probepos)) {
 #ifdef ENV_ALPHA4
     // ========== 加入 CS1237 初始化 ========== (Add CS1237 initialization)
-    CS1237PollingEnabler polling_enabler(&cs1237);
-    if (!cs1237.set_zero()) {
-      SERIAL_ECHOLNPGM("Error: G30 aborted, CS1237 load cell not responding");
-      set_axis_untrusted(Z_AXIS);
-      probe.use_probing_tool(false);
-      return;
-    }
+    CS1237PollingEnabler polling_enabler(&cs1237);   // tare happens after deploy() has raised Z, see below
     // =======================================
     // don't do this state modifying stuff unless we've seen the H flag, permitting it
     const bool homing_hack = parser.seenval('H') ? parser.boolval('H') : parser.seen('H');
@@ -110,7 +104,16 @@ void GcodeSuite::G30() {
     // 1. 部署探针（启用限位信号）(Deploy the probe, enabling the endstop signal)
     if (probe.deploy()) {
       measured_z = NAN;
-    } else {
+    }
+    // Tare only now, after deploy() raised Z off the bed. If the nozzle started pressed into
+    // the bed the zero would otherwise be captured loaded: every sample after the raise then
+    // reads below zero ("Negative spike" spam) and the trigger threshold sits on top of the
+    // preload, so the probe only trips once it pushes harder than it did at tare.
+    else if (!cs1237.set_zero()) {
+      SERIAL_ECHOLNPGM("Error: G30 aborted, CS1237 load cell not responding");
+      measured_z = NAN;   // stow / Z untrusted / feedrate restore happen below
+    }
+    else {
       // 2. 临时关闭软限位，让 Z 轴可以移动到触发点（往往在 Z=0 以下）(Temporarily disable soft endstops so Z can move to the trigger point, often below Z=0)
       // Toybox Alex: Do we even need this? It doesn't seem like it does anything
       TemporaryGlobalEndstopsState unlock(false);   
