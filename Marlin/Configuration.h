@@ -72,21 +72,22 @@
 #ifndef MOTHERBOARD
 
   #ifdef ENV_CHARLIE
-    #define MOTHERBOARD BOARD_ESP32_HC_V4_1 
+    #define MOTHERBOARD BOARD_ESP32_HC_V4_1
   #elif defined(ENV_ALPHA3)
-    #define MOTHERBOARD BOARD_ESP32_HC_V1_5  
+    #define MOTHERBOARD BOARD_ESP32_HC_V1_5
   #elif defined(ENV_ALPHA4)
     #define MOTHERBOARD BOARD_ESP32_HC_V2_4
-  #else 
+  #else
     #define MOTHERBOARD BOARD_RAMPS_14_EFB
   #endif
 
 #endif
 
 
-// act like z can move on it's own when the steppers are off 
-// since the user could move it
-#define Z_CAN_FALL_DOWN 
+// Toybox Alex: None of our printers are deltas, and the Z axis can't move due to gravity.
+// Enable this anyway since it is assumed that any time the steppers are off, the user may
+// move them manually.
+#define Z_CAN_FALL_DOWN
 
 
 #define TOYBOX_FAST_CMDS
@@ -751,7 +752,7 @@
       // defaults
       #define DEFAULT_Kp  22.20
       #define DEFAULT_Ki   1.08
-      #define DEFAULT_Kd 114.00	
+      #define DEFAULT_Kd 114.00
 	  #endif
   #endif
 #else
@@ -845,7 +846,7 @@
   // from FOPDT model - kp=.39 Tp=405 Tdead=66, Tc set to 79.2, aggressive factor of .15 (vs .1, 1, 10)
   #define DEFAULT_bedKp 44.81
   #define DEFAULT_bedKi 3.64
-  #define DEFAULT_bedKd 368.18  
+  #define DEFAULT_bedKd 368.18
 
   // FIND YOUR OWN: "M303 E-1 C8 S90" to run autotune on the bed at 90 degreesC for 8 cycles.
 #else
@@ -1346,7 +1347,7 @@
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 94.1, 94.1, 800, 702.2 } //729.38
 #elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 94.15, 94.15, 399.5, 90 }
-#else 
+#else
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 80, 80, 400, 500 }
 #endif
 
@@ -1365,7 +1366,7 @@
   #define DEFAULT_MAX_FEEDRATE          { 250, 250, 15, 30 }
 #elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define DEFAULT_MAX_FEEDRATE          { 300, 300, 10, 100 }
-#else 
+#else
   #define DEFAULT_MAX_FEEDRATE          { 300, 300, 5, 25 }
 #endif
 
@@ -1386,7 +1387,7 @@
   #define DEFAULT_MAX_ACCELERATION      { 5000, 5000, 1000, 3000 }
 #elif defined(ENV_ALPHA4)
   #define DEFAULT_MAX_ACCELERATION      { 5000, 5000, 1000, 3000 }
-#else 
+#else
   #define DEFAULT_MAX_ACCELERATION      { 3000, 3000, 100, 10000 }
 #endif
 
@@ -1762,7 +1763,7 @@
 #define Z_PROBE_FEEDRATE_FAST  (10*60) // (mm/min)
 
 // Feedrate for the "accurate" probe of each point
-#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min) 
+#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min)
 
 #elif defined(ENV_ALPHA4)
 
@@ -1774,7 +1775,7 @@
 #define Z_PROBE_FEEDRATE_FAST  (10*60) // (mm/min)
 
 // Feedrate for the "accurate" probe of each point
-#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min) 
+#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min)
 
 #else
 
@@ -1838,7 +1839,7 @@
  * A total of 3 or more adds more slow probes, taking the average.
  */
 #define MULTIPLE_PROBING 1
-#define EXTRA_PROBING    2 
+#define EXTRA_PROBING    2
 
 #ifdef ENV_CHARLIE
   #define MULTIPLE_PROBING_FOR_G28 // Toybox Alex: probe z more than once for G28
@@ -1949,11 +1950,11 @@
 
 
 #ifdef ENV_CHARLIE
-  #define INVERT_X_DIR true 
+  #define INVERT_X_DIR true
   #define INVERT_Y_DIR false
   #define INVERT_Z_DIR false
 #elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
-  #define INVERT_X_DIR true 
+  #define INVERT_X_DIR true
   #define INVERT_Y_DIR false
   #define INVERT_Z_DIR true
 #endif
@@ -1984,7 +1985,7 @@
 
 // @section homing
 
-//#define NO_MOTION_BEFORE_HOMING // Inhibit movement until all axes have been homed. Also enable HOME_AFTER_DEACTIVATE for extra safety.
+#define NO_MOTION_BEFORE_HOMING // Inhibit movement until all axes have been homed. Also enable HOME_AFTER_DEACTIVATE for extra safety.
 #define HOME_AFTER_DEACTIVATE   // Require rehoming after steppers are deactivated. Also enable NO_MOTION_BEFORE_HOMING for extra safety.
 
 /**
@@ -2048,7 +2049,7 @@
 #elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define X_BED_SIZE 80
   #define Y_BED_SIZE 80
-#else 
+#else
   #define X_BED_SIZE 200
   #define Y_BED_SIZE 200
 #endif
@@ -2070,7 +2071,7 @@
   #define Z_MAX_POS 190
 #elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define Z_MAX_POS 90
-#else 
+#else
   #define Z_MAX_POS 200
 #endif
 
@@ -2348,17 +2349,17 @@
   #ifndef ENV_ALPHA4
     #define ENABLE_LEVELING_FADE_HEIGHT
   #endif
-     
+
   // Toybox Alex: This shouldn't be to low. Setting it to low will cause the nozzle
   // to grind against the print.
 
   #if ENABLED(ENABLE_LEVELING_FADE_HEIGHT)
     #ifdef ENV_ALPHA4
       #define DEFAULT_LEVELING_FADE_HEIGHT 25.0
-    #else        
+    #else
       #define DEFAULT_LEVELING_FADE_HEIGHT 15.0
-    #endif  
-  #endif  
+    #endif
+  #endif
 
   /**
    * For Cartesian machines, instead of dividing moves on mesh boundaries,
@@ -2388,7 +2389,7 @@
 
   // Set the number of grid points per dimension.
   #ifdef ENV_ALPHA4
-  #define GRID_MAX_POINTS_X 3 
+  #define GRID_MAX_POINTS_X 3
   #else
   #define GRID_MAX_POINTS_X 6
   #endif
