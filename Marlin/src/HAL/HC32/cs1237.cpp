@@ -352,18 +352,20 @@ int32_t CS1237::get_current_value()
 void CS1237::_config_init() {
     _power_down();
 
+    constexpr uint8_t max_attempts = 10;
     uint8_t attempts = 0;
     while (true){
         dwt_delay_ms(100);
         _write_config();
         const uint8_t read_back_value = _read_config();
+        attempts++;
         if(read_back_value == config_value) {
+            SERIAL_ECHOLN("CS1237: Successfully configured on attempt no. ", attempts);
             break;
         }
-        attempts++;
         SERIAL_ECHOLN("CS1237: Attempt ", attempts, " failed, read config value: ", read_back_value);
-        if(attempts >= 10) {
-            SERIAL_ECHOLN("CS1237: Failed to configure after 10 attempts");
+        if(attempts >= max_attempts) {
+            SERIAL_ECHOLN("CS1237: Failed to configure after ", attempts, " attempts");
             break;
         }
     }
