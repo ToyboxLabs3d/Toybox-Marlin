@@ -90,18 +90,27 @@ public:
 
   FWRetract() { 
     reset();
-    #ifdef TBOX_ADV_AUTORETRACT
-      retracted_amnt = 0.0f;
-    #endif
     retracted.reset();
     memset(current_retract, 0, sizeof(current_retract));
+    #ifdef TBOX_ADV_AUTORETRACT
+      assume_fully_retracted();
+    #endif
   }
 
   static void reset();
 
   // Forget any retract/hop currently believed to be applied (fast-cancel: the print is aborted
   // and the blocks that would have performed it may have been dropped). Settings are kept.
+  // With TBOX_ADV_AUTORETRACT the physical tracker is set to fully retracted, not zero: the
+  // filament really is still retracted by whatever executed, and under-counting lets the
+  // following retracts (cool-down, cancel, ...) stack up until the extruder loses the filament.
   static void reset_retract_state();
+
+  #ifdef TBOX_ADV_AUTORETRACT
+    // Unknown physical state (boot, aborted move): the safe assumption is "as retracted as we
+    // ever let it get", so nothing may retract further until an extrude has been tracked.
+    static void assume_fully_retracted();
+  #endif
 
   static void refresh_autoretract() { retracted.reset(); }
 

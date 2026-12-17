@@ -147,8 +147,6 @@ static void synchronize_or_force_stop() {
 }
 
 /**
- * INCOMPLETE
- *
  * Finish the current *block* then decelerate as fast as possible. Position continues to
  * be known, but we may be stopping mid-command.
  *
@@ -176,7 +174,8 @@ void fast_cancel(){
     planner.clear_cleared_lines();
     // The print is aborted and the retract/hop blocks that fwretract already booked may have been
     // among the dropped ones; a stale current_retract/current_hop would be re-applied by the
-    // resync below (phantom logical E / Z) and over-recovered by the next G11. Forget them first.
+    // resync below (phantom logical E / Z) and over-recovered by the next G11. Forget them, but
+    // keep treating the filament as (fully) retracted: whatever did execute is still physical.
     TERN_(FWRETRACT, fwretract.reset_retract_state());
     resync_position_from_steppers();   // current_position was planned ahead of the flushed buffer; adopt the true stop
     thermalManager.disable_all_heaters();
@@ -217,9 +216,17 @@ struct FastPauseState {
 };
 static FastPauseState pause_state;
 
-static bool fast_pause_pending() { return get_move_stop_reason() == MoveStopReason::FastPause; }
-bool fast_pause_refuses_motion()      { return fast_pause_pending() && pause_state.clear_happened; }
-bool fast_pause_handler_interrupted() { return fast_pause_pending() && (pause_state.clear_happened || pause_state.wait_aborted); }
+static bool fast_pause_pending() {
+  return get_move_stop_reason() == MoveStopReason::FastPause;
+}
+
+bool fast_pause_refuses_motion()      {
+  return fast_pause_pending() && pause_state.clear_happened;
+}
+
+bool fast_pause_handler_interrupted() {
+  return fast_pause_pending() && (pause_state.clear_happened || pause_state.wait_aborted);
+}
 
 bool fast_cmd_abort_wait() {
   if (moves_should_stop()) return true;         // cancel, or pause after a clear

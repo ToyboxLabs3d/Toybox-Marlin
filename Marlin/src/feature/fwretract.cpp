@@ -69,7 +69,7 @@ fwretract_settings_t FWRetract::settings;             // M207 S F Z W, M208 S F 
 #endif
 
 #ifdef TBOX_ADV_AUTORETRACT
-  float FWRetract::retracted_amnt = 0.0f;
+  float FWRetract::retracted_amnt = float(TBOX_ADV_AUTORETRACT_MAX_AMNT_CONSIDERED_RETRACTED);
   AutoRetractMode FWRetract::autoretract_mode =
   #ifdef TBOX_ADV_AUTORETRACT_ON_DEFAULT
     AutoRetractMode::ADVANCED;
@@ -127,9 +127,18 @@ void FWRetract::reset_retract_state() {
   ZERO(current_retract);
   current_hop = 0.0f;
   #ifdef TBOX_ADV_AUTORETRACT
-    retracted_amnt = 0.0f;
+    assume_fully_retracted();
   #endif
 }
+
+#ifdef TBOX_ADV_AUTORETRACT
+  void FWRetract::assume_fully_retracted() {
+    retracted_amnt = TBOX_MAX_CONSIDERED_RETRACTED_MM;
+    if (in_advanced_autoretract_mode()) {
+      retracted.set(active_extruder, true);
+    }
+  }
+#endif
 
 /**
  * Retract or recover according to firmware settings
