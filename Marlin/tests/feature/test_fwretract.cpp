@@ -141,6 +141,7 @@ namespace {
       TRACE("init done, e_steps_per_mm=%.2f", (double)e_steps_per_mm());
     }
     marlin_state = MarlinState::MF_RUNNING;
+    set_all_homed();               // NO_MOTION_BEFORE_HOMING: XYZ moves need trusted axes
     TERN_(PREVENT_COLD_EXTRUSION, thermalManager.allow_cold_extrude = true);
     drain_planner();
 
@@ -428,6 +429,53 @@ MARLIN_TEST(fwretract, slicer_moves_are_serial_quiet) {
     const float d = physical_e_delta("G1 X2 E2 F1200");
     TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
   }
+
+  // The ESP pause sequence (absolute E, mid-print): fast-pause, "G60 S0", "G1 E-3" (clamped to the
+  // permitted retract, which shifts the logical E frame), cool-down "G1 E-3", then on resume
+  // G61 S0 XYZE + G11. G61 must put both current_position.e and the planner back in the file's E
+  // frame so the next file move extrudes only its own delta. G60 runs while the last file move is
+  // still in the planner, so it must capture the planned end E, not the mid-move stepper E.
+  #if SAVED_POSITIONS
+    MARLIN_TEST(fwretract_adv, host_pause_resume_absolute_e_frame) {
+      begin_fwretract_test();
+      gcode_run_sync("G1 X1 E13 F1200");
+      gcode_run("G1 X2 E14 F300");          // slow: still queued when G60 runs
+      TEST_ASSERT_TRUE(planner.has_blocks_queued());
+      gcode_run("G60 S0");
+      drain_planner();
+      const float base = stepper_e_mm();
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, 14.0f, stored_position[0].e);
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, 14.0f, stored_planner_e_position_mm[0]);
+      gcode_run_sync("G1 E-3 F2400");       // pause retract: clamped
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH, stepper_e_mm());
+      gcode_run_sync("G1 E-3 F2400");       // cool_hotend() retract: already clamped, no-op
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, base - TBOX_ADV_AUTORETRACT_MAX_PERMITED_RETRACT_LENGTH, stepper_e_mm());
+      gcode_run_sync("G90");
+      gcode_run_sync("M82");
+      gcode_run_sync("G61 S0 XYZE RQTUV F3000");
+      gcode_run_sync("G11");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+      const float d = physical_e_delta("G1 X3 E15 F1200");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, 1.0f, d);
+    }
+
+    // Same thing with the retract *before* G60 (the order the ESP used to send): the saved E is
+    // then in the shifted frame and G61 can't recover the file frame. Documents why the host must
+    // save first; the resume over-extrudes by the whole hidden offset.
+    MARLIN_TEST(fwretract_adv, host_pause_retract_before_g60_loses_e_frame) {
+      begin_fwretract_test();
+      gcode_run_sync("G1 X1 E14 F1200");
+      const float base = stepper_e_mm();
+      gcode_run_sync("G1 E-3 F2400");
+      gcode_run_sync("G60 S0");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, -3.0f, stored_position[0].e);
+      gcode_run_sync("G61 S0 XYZE RQTUV F3000");
+      gcode_run_sync("G11");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, base, stepper_e_mm());
+      const float d = physical_e_delta("G1 X2 E15 F1200");
+      TEST_ASSERT_FLOAT_WITHIN(E_TOL, 18.0f, d);
+    }
+  #endif
 
   // NORMAL (M209 S1) with TBOX_ADV_AUTORETRACT compiled in: G10 then G11 must net to zero.
   MARLIN_TEST(fwretract_adv, normal_mode_g10_g11_roundtrip) {

@@ -109,17 +109,17 @@ void GcodeSuite::G60() {
   // be automatically reapplied when restored later.
   // get_axis_position_mm() is the *live stepper* position. It is only the position the planner will
   // end at once the buffer has drained (e.g. after a fast-pause dropped the remaining blocks). While
-  // moves are still queued it is a mid-move value, so use the planned end position instead.
-  if (planner.has_blocks_queued()) {
-    stored_planner_e_position_mm[slot] = current_position.e;
-  }
-  else {
-    xyze_pos_t planner_pos;
-    planner_pos.reset();
-    planner_pos.e = planner.get_axis_position_mm(E_AXIS);
-    planner.unapply_modifiers(planner_pos);
-    stored_planner_e_position_mm[slot] = planner_pos.e;
-  }
+  // moves are still queued it is a mid-move value, so use the planner's end position instead.
+  // Never use current_position.e here: a clamped G1 retract (clamp_move()) hides the clamped-off
+  // amount in current_position.e, so it is not a planner coordinate. Restoring it via G61 made the
+  // next file move extrude that whole offset at once (e.g. ~17mm after a "G1 E-3" at E14).
+  xyze_pos_t planner_pos;
+  planner_pos.reset();
+  planner_pos.e = planner.has_blocks_queued()
+    ? planner.position.e * planner.mm_per_step[E_AXIS_N(active_extruder)]
+    : planner.get_axis_position_mm(E_AXIS);
+  planner.unapply_modifiers(planner_pos);
+  stored_planner_e_position_mm[slot] = planner_pos.e;
   stored_axis_relative[slot] = gcode.axis_relative;
   stored_feedrate[slot] = feedrate_mm_s;
   stored_hot_end_temperature[slot] = thermalManager.degTargetHotend(0);
