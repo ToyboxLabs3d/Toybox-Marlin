@@ -28,6 +28,9 @@
 //#define IGNORE_THERMOCOUPLE_ERRORS
 
 #include "../MarlinCore.h"
+#if ENABLED(TOYBOX_FAST_CMDS)
+  #include "../feature/toybox/fast_commands.h"
+#endif
 #include "../HAL/shared/Delay.h"
 #include "../lcd/marlinui.h"
 #include "../gcode/gcode.h"
@@ -436,6 +439,7 @@ PGMSTR(str_t_heating_failed, STR_T_HEATING_FAILED);
 #if HAS_FAN
 
   uint8_t Temperature::fan_speed[FAN_COUNT] = ARRAY_N_1(FAN_COUNT, FAN_OFF_PWM);
+  celsius_t Temperature::fan_off_temperature[FAN_COUNT] = ARRAY_N_1(FAN_COUNT, 0);
 
   #if ENABLED(EXTRA_FAN_SPEED)
 
@@ -492,6 +496,7 @@ PGMSTR(str_t_heating_failed, STR_T_HEATING_FAILED);
     if (fan >= FAN_COUNT) return;
 
     fan_speed[fan] = speed;
+    fan_off_temperature[fan] = 0;
 
     #if NUM_REDUNDANT_FANS
       if (fan == 0) {
@@ -501,6 +506,23 @@ PGMSTR(str_t_heating_failed, STR_T_HEATING_FAILED);
     #endif
 
     TERN_(REPORT_FAN_CHANGE, report_fan_speed(fan));
+  }
+
+  void Temperature::set_fan_off_temperature(uint8_t fan, celsius_t temp) {
+    if (fan >= FAN_COUNT) return;
+    fan_off_temperature[fan] = temp;
+  }
+
+  void Temperature::manage_fan_auto_off() {
+    FANS_LOOP(i) {
+      if (fan_off_temperature[i] > 0) {
+        celsius_t temp = degHotend(active_extruder);
+        if (temp < fan_off_temperature[i]) {
+          set_fan_speed(i, FAN_OFF_PWM);
+          fan_off_temperature[i] = 0;
+        }
+      }
+    }
   }
 
   #if ENABLED(REPORT_FAN_CHANGE)
@@ -873,7 +895,7 @@ volatile bool Temperature::raw_temps_ready = false;
 
       // Did the temperature overshoot very far?
       #ifndef MAX_OVERSHOOT_PID_AUTOTUNE
-      #ifdef ENV_ALPHA3
+      #if defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
         #define MAX_OVERSHOOT_PID_AUTOTUNE 30
       #elif defined(ENV_CHARLIE)
         #define MAX_OVERSHOOT_PID_AUTOTUNE 40//30
@@ -2336,6 +2358,8 @@ void Temperature::task() {
 
   // Handle Hotend Temp Errors, Heating Watch, etc.
   TERN_(HAS_HOTEND, manage_hotends(ms));
+
+  manage_fan_auto_off();
 
   #if HAS_TEMP_REDUNDANT
   {
@@ -4679,7 +4703,7 @@ void Temperature::isr() {
     void Temperature::softWaitForTemp(celsius_t target_temp, uint8_t target_extruder)
     {
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(fast_cmd_abort_wait()){
           return;
         }
       #endif
@@ -4708,7 +4732,7 @@ void Temperature::isr() {
           SERIAL_EOL();
         }
         #if ENABLED(TOYBOX_FAST_CMDS)
-          if(stop_running_move){
+          if(fast_cmd_abort_wait()){   // cancel, or pause (the line is then replayed by the host)
             return;
           }
         #endif
@@ -4719,7 +4743,7 @@ void Temperature::isr() {
       // The point of this is to keep the nozzle at a safe temperature for z-probing.
       if(setNewTarget  
         #if ENABLED(TOYBOX_FAST_CMDS)
-          && !stop_running_move
+          && !moves_should_stop()
         #endif
       ){
         thermalManager.setTargetHotend(old_target, target_extruder);

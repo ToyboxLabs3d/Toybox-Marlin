@@ -269,13 +269,82 @@
   #include "feature/rs485.h"
 #endif
 
+#ifdef ENV_ALPHA4
+#include "HAL/HC32/cs1237.h"
+#endif
+
+#if ENABLED(TOYBOX_FAST_CMDS) || HAS_FILAMENT_SENSOR
+#include "feature/toybox/fast_commands.h"
+#endif
+
+uint32_t cstick=0;
+
 PGMSTR(M112_KILL_STR, "M112 Shutdown");
 
 MarlinState marlin_state = MarlinState::MF_INITIALIZING;
 
 #if ENABLED(TOYBOX_FAST_CMDS)
-bool stop_running_move = false;
-static bool was_stopping_running_move = false;
+static MoveStopReason move_stop_reason = MoveStopReason::None;
+
+FSTR_P move_stop_reason_name(const MoveStopReason reason) {
+  switch (reason) {
+    case MoveStopReason::FastCancel: return F("fast-cancel");
+    case MoveStopReason::FastPause:  return F("fast-pause");
+    default:                         return F("none");
+  }
+}
+
+void set_move_stop_reason(MoveStopReason reason) {
+  if(move_stop_reason != MoveStopReason::None && reason != MoveStopReason::None){
+    // Overlapping cancel/pause: the ESP32 is responsible for never sending both at once.
+    // Report it; the new reason simply overwrites the old one.
+    SERIAL_ECHOLN(F("Error: "), move_stop_reason_name(reason), F(" during "), move_stop_reason_name(move_stop_reason), F(" is not currently handled (move stop reason already set)"));
+  }
+  TERN_(TOYBOX_DEBUG_FAST_CMDS, SERIAL_ECHOLNPGM("Setting move stop reason to: ", static_cast<uint8_t>(reason)));
+  move_stop_reason = reason;
+}
+
+MoveStopReason get_move_stop_reason() {
+  return move_stop_reason;
+}
+
+bool move_stop_pending() {
+  return move_stop_reason != MoveStopReason::None;
+}
+
+bool moves_should_stop() {
+  switch (move_stop_reason) {
+    case MoveStopReason::FastCancel: return true;
+    case MoveStopReason::FastPause:  return fast_pause_refuses_motion();   // only once lines were dropped
+    default:                         return false;
+  }
+}
+
+/**
+ * Finish a fast-cancel / fast-pause: tell the host it may send again and clear the stop reason.
+ *
+ * fast_cancel()/fast_pause() run from idle(), so they can be nested inside a G-code handler
+ * (typically buffer_line() waiting for a planner slot). While the reason is set,
+ * GCodeQueue::advance() dispatches nothing, so no later command can run with its motion
+ * dropped and its "ok" suppressed. loop() leaves the reason set for one full iteration (the
+ * interrupted handler has certainly unwound by then) and then calls this.
+ */
+static void finish_move_stop() {
+  switch (get_move_stop_reason()) {
+    case MoveStopReason::None:
+      return;
+    case MoveStopReason::FastCancel:
+      SERIAL_ECHOLNPGM("fast-cancel-done"); // tell ESP32 it's okay to start sending commands again
+      break;
+    case MoveStopReason::FastPause:
+      fast_pause_finish();                  // synchronize, first_line_cleared, synced-after-stop, clears the reason
+      return;
+    default:
+      SERIAL_ECHOLNPGM("Error: unknown MoveStopReason: ", static_cast<uint8_t>(get_move_stop_reason()));
+      break;
+  }
+  set_move_stop_reason(MoveStopReason::None);
+}
 #endif
 // For M109 and M190, this flag may be cleared (by M108) to exit the wait loop
 bool wait_for_heatup = false;
@@ -768,7 +837,9 @@ void idle(const bool no_stepper_sleep/*=false*/) {
   #ifdef MAX7219_DEBUG_PROFILE
     CodeProfiler idle_profiler;
   #endif
-
+#ifdef ENV_ALPHA4
+  cs1237.process();
+#endif
   #if ENABLED(MARLIN_DEV_MODE)
     static uint16_t idle_depth = 0;
     if (++idle_depth > 5) SERIAL_ECHOLNPGM("idle() call depth: ", idle_depth);
@@ -791,6 +862,7 @@ void idle(const bool no_stepper_sleep/*=false*/) {
 
   #if ENABLED(TOYBOX_FAST_CMDS)
     emergency_parser.handle_emergency_events(SERIAL_IMPL.emergency_state);
+    planner.report_isr_errors();
   #endif
 
 
@@ -1147,7 +1219,7 @@ inline void tmc_standby_setup() {
  *  - Set Marlin to RUNNING State
  */
 void setup() {
-  #if MB(ESP32_HC_V1_5) || MB(ESP32_HC_V4_1)
+  #if MB(ESP32_HC_V1_5) || MB(ESP32_HC_V2_4) || MB(ESP32_HC_V4_1)
   PORT_Unlock();
   M4_PORT->PCCR   = 0XC000u;
   PORT_Lock();
@@ -1178,14 +1250,14 @@ void setup() {
   #endif
   #define SETUP_RUN(C) do{ SETUP_LOG(STRINGIFY(C)); C; }while(0)
 
-  #if MB(ESP32_HC_V1_5) || MB(ESP32_HC_V4_1)
+  #if MB(ESP32_HC_V1_5) || MB(ESP32_HC_V2_4) || MB(ESP32_HC_V4_1)
   stc_port_init_t Tx_pstcPortInit = {
     .enPinMode = Pin_Mode_Out,
-    .enLatch = Disable,        
-    .enExInt = Disable,     
-    .enInvert = Disable,       
-    .enPullUp = Enable,  
-    .enPinDrv = Pin_Drv_H,          
+    .enLatch = Disable,
+    .enExInt = Disable,
+    .enInvert = Disable,
+    .enPullUp = Enable,
+    .enPinDrv = Pin_Drv_H,
     .enPinOType = Pin_OType_Cmos,
     .enPinSubFunc = Disable
   };
@@ -1404,6 +1476,11 @@ void setup() {
   #endif
 
   TERN_(HAS_HOME_OFFSET, current_position += home_offset); // Init current position based on home_offset
+
+  #if HAS_Z_AXIS && ENABLED(Z_CAN_FALL_DOWN)
+    // assume min z pos so we know the value is at least not more positive than the physical pos
+    current_position.z = Z_MIN_POS;
+  #endif
 
   sync_plan_position();               // Vital to init stepper/planner equivalent for current_position
 
@@ -1722,6 +1799,12 @@ void setup() {
   SETUP_LOG("setup() completed.");
 
   TERN_(MARLIN_TEST_BUILD, runStartupTests());
+
+  #ifdef ENV_ALPHA4
+  //HC_TIM6_init();
+  cs1237.func_init();
+  cstick = millis();
+  #endif
 }
 
 /**
@@ -1746,7 +1829,7 @@ void loop() {
       if (marlin_state == MarlinState::MF_SD_COMPLETE) finishSDPrinting();
     #endif
 
-    queue.advance();
+    queue.advance();   // dispatches nothing while a fast-cancel/pause is pending
 
     #if ANY(POWER_OFF_TIMER, POWER_OFF_WAIT_FOR_COOLDOWN)
       powerManager.checkAutoPowerOff();
@@ -1755,11 +1838,11 @@ void loop() {
     endstops.event_handler();
 
     #if ENABLED(TOYBOX_FAST_CMDS)
-    // leave stop_running_move set for at least one full loop after being set
-    if(was_stopping_running_move){
-      stop_running_move = false;
-    }
-    was_stopping_running_move = stop_running_move;
+      // Leave the stop reason set for one full loop() iteration after it was raised, then finish it
+      // (fast-cancel-done / synced-after-stop). advance() is held meanwhile.
+      static bool was_stopping_moves = false;
+      if (was_stopping_moves) finish_move_stop();
+      was_stopping_moves = move_stop_pending();
     #endif
 
     TERN_(HAS_TFT_LVGL_UI, printer_state_polling());

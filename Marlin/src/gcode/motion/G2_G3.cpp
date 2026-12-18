@@ -206,7 +206,13 @@ void plan_arc(
     )
   ) {
     #if HAS_EXTRUDERS
-      if (!NEAR_ZERO(travel_E)) gcode.G0_G1();                  // Handle retract/recover as G1
+      #ifdef TBOX_ADV_AUTORETRACT
+        // G2_G3() already ran clamp_move()/track_change() for this E change; re-entering G0_G1()
+        // would count it twice (and parse the arc's P/R words as G0/G1 min-position flags).
+        if (!NEAR_ZERO(travel_E)) prepare_line_to_destination();
+      #else
+        if (!NEAR_ZERO(travel_E)) gcode.G0_G1();                // Handle retract/recover as G1
+      #endif
       return;
     #endif
   }
@@ -371,7 +377,7 @@ void plan_arc(
       const float arc_mm_remaining = flat_mm - segment_mm * i;
       hints.safe_exit_speed_sqr = _MIN(limiting_speed_sqr, 2 * limiting_accel * arc_mm_remaining);
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(moves_should_stop()){
           break;
         }
       #endif
@@ -394,11 +400,18 @@ void plan_arc(
   hints.curve_radius = 0;
   hints.safe_exit_speed_sqr = 0.0f;
   #if ENABLED(TOYBOX_FAST_CMDS)
-    if(stop_running_move){
+    if(moves_should_stop()){
+      resync_position_from_steppers();  // partial arc already ran; adopt true position instead of the arc start
       return;
     }
   #endif
   planner.buffer_line(raw, scaled_fr_mm_s, active_extruder, hints);
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // The cancel may have landed inside that last buffer_line() (nested idle()): the segment was
+    // dropped and the true position already adopted, so don't claim the arc end point.
+    if (moves_should_stop()) return;
+  #endif
 
   current_position = cart;
 
@@ -442,6 +455,22 @@ void GcodeSuite::G2_G3(const bool clockwise) {
   #endif
 
   get_destination_from_command();   // Get X Y [Z[I[J[K...]]]] [E] F (and set cutter power)
+
+  #ifdef TBOX_ADV_AUTORETRACT
+
+    const float echange = destination.e - current_position.e;
+    const bool is_retract = echange < 0.0f;
+    const bool is_emove = echange != 0.0f;
+
+    // Skip retract/hop state mutation during a fast-cancel (the arc won't run).
+    if(is_emove && !TERN0(TOYBOX_FAST_CMDS, moves_should_stop())){
+      if(is_retract && fwretract.in_advanced_autoretract_mode() && WITHIN(ABS(echange), MIN_AUTORETRACT, MAX_AUTORETRACT)){
+        fwretract.clamp_move();
+      } else {
+        fwretract.track_change(echange);
+      }
+    }
+  #endif
 
   TERN_(SF_ARC_FIX, relative_mode = relative_mode_backup);
 

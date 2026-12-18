@@ -4512,6 +4512,15 @@ static_assert(WITHIN(MULTISTEPPING_LIMIT, 1, 128) && IS_POWER_OF_2(MULTISTEPPING
   #error "Only enable ULTIPANEL_FEEDMULTIPLY or ULTIPANEL_FLOWPERCENT, but not both."
 #endif
 
+/**
+ * Toybox: with Z_CAN_FALL_DOWN, Stepper::mark_axis_disabled(Z) assumes Z is at Z_MIN_POS.
+ * DISABLE_Z disables Z per block from check_axes_activity() while printing, which would reset
+ * the Z position mid-print. (DISABLE_IDLE_Z, the idle timeout, is fine.)
+ */
+#if ALL(DISABLE_Z, Z_CAN_FALL_DOWN)
+  #error "DISABLE_Z is incompatible with Z_CAN_FALL_DOWN (Stepper::mark_axis_disabled sets Z to Z_MIN_POS on every disable). Use DISABLE_IDLE_Z instead."
+#endif
+
 // Misc. Cleanup
 #undef _TEST_PWM
 #undef _NUM_AXES_STR

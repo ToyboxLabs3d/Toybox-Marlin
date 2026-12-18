@@ -68,6 +68,9 @@
 #define DEBUG_OUT ALL(USE_SENSORLESS, DEBUG_LEVELING_FEATURE)
 #include "../core/debug_out.h"
 
+#ifdef Z_PROBE_CS1237
+#include "../HAL/HC32/cs1237.h"
+#endif
 Endstops endstops;
 
 // private:
@@ -286,7 +289,7 @@ void Endstops::not_homing() {
       hit_on_purpose();
     else {
       #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move) {
+        if(moves_should_stop()) {
           return;
         }
       #endif
@@ -518,7 +521,15 @@ void __O2 Endstops::report_states() {
     print_es_state(probe_switch_activated(), F(STR_PROBE_EN));
   #endif
   #if USE_Z_MIN_PROBE
-    print_es_state(PROBE_TRIGGERED(), F(STR_Z_PROBE));
+    #ifdef Z_PROBE_CS1237
+      {
+        // Toybox Alex: previouslly this didn't work. Trying to fix it
+        cs1237.check_trigger_state();
+        print_es_state(PROBE_TRIGGERED(), F(STR_Z_PROBE));
+      }
+    #else
+      print_es_state(PROBE_TRIGGERED(), F(STR_Z_PROBE));
+    #endif    
   #endif
   #if USE_CALIBRATION
     print_es_state(READ(CALIBRATION_PIN) != CALIBRATION_PIN_INVERTING, F(STR_CALIBRATION));
@@ -669,7 +680,10 @@ void Endstops::update() {
   #if HAS_REAL_BED_PROBE
     // When closing the gap check the enabled probe
     if (probe_switch_activated())
-      UPDATE_LIVE_STATE(Z, TERN(USE_Z_MIN_PROBE, MIN_PROBE, MIN));
+    {
+        UPDATE_LIVE_STATE(Z, TERN(USE_Z_MIN_PROBE, MIN_PROBE, MIN));
+    }
+  
   #endif
 
   #if USE_Z_MAX

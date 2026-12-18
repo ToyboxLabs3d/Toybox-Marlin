@@ -59,6 +59,11 @@
 #define DEBUG_OUT ENABLED(DEBUG_LEVELING_FEATURE)
 #include "../../../core/debug_out.h"
 
+#ifdef ENV_ALPHA4
+  #include "../../../HAL/HC32/cs1237.h"
+#endif
+
+
 #if ABL_USES_GRID
   #if ENABLED(PROBE_Y_FIRST)
     #define PR_OUTER_VAR  abl.meshCount.x
@@ -229,6 +234,9 @@ public:
  *     There's no extra effect if you have a fixed Z probe.
  */
 G29_TYPE GcodeSuite::G29() {
+  #ifdef ENV_ALPHA4
+    CS1237PollingEnabler polling_enabler(&cs1237);
+  #endif
 
   DEBUG_SECTION(log_G29, "G29", DEBUGGING(LEVELING));
 
@@ -500,7 +508,6 @@ G29_TYPE GcodeSuite::G29() {
 
       do_blocking_move_to(safe_position);
     #endif // HAS_SAFE_BED_LEVELING
-
     // Disable auto bed leveling during G29.
     // Be formal so G29 can be done successively without G28.
     if (!no_action) set_bed_leveling_enabled(false);
@@ -511,6 +518,18 @@ G29_TYPE GcodeSuite::G29() {
     #elif HAS_BED_PROBE
       if (probe.deploy()) { // (returns true on deploy failure)
         set_bed_leveling_enabled(abl.reenable);
+        G29_RETURN(false, true);
+      }
+    #endif
+    #ifdef ENV_ALPHA4
+      // Tare after deploy() raised Z: taring with the nozzle still pressed into the bed captures
+      // a loaded zero (negative-spike spam after the raise, trigger threshold on top of the preload).
+      if (!cs1237.set_zero()) {
+        SERIAL_ECHOLNPGM("Error: G29 aborted, CS1237 load cell not responding");
+        set_axis_untrusted(Z_AXIS);
+        probe.stow();
+        set_bed_leveling_enabled(abl.reenable);
+        if (!faux) restore_feedrate_and_scaling();
         G29_RETURN(false, true);
       }
     #endif
@@ -684,7 +703,7 @@ G29_TYPE GcodeSuite::G29() {
       for (PR_OUTER_VAR = 0; PR_OUTER_VAR < PR_OUTER_SIZE && !isnan(abl.measured_z); PR_OUTER_VAR++) {
 
         #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
+        if(moves_should_stop()){
           break;
         }
         #endif
@@ -711,7 +730,7 @@ G29_TYPE GcodeSuite::G29() {
         // Inner loop is X with PROBE_Y_FIRST disabled
         for (PR_INNER_VAR = inStart; PR_INNER_VAR != inStop; pt_index++, PR_INNER_VAR += inInc) {
           #if ENABLED(TOYBOX_FAST_CMDS)
-            if(stop_running_move){
+            if(moves_should_stop()){
               set_bed_leveling_enabled(abl.reenable);
               break;
             }
@@ -882,7 +901,7 @@ G29_TYPE GcodeSuite::G29() {
   // Calculate leveling, print reports, correct the position
   if (!isnan(abl.measured_z) 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      && !stop_running_move
+      && !moves_should_stop()
     #endif
 ) {
     #if ENABLED(AUTO_BED_LEVELING_BILINEAR)

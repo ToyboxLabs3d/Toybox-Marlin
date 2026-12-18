@@ -53,7 +53,7 @@ extern xyze_pos_t current_position,  // High-level current tool position
 #if SAVED_POSITIONS
   extern Flags<SAVED_POSITIONS> did_save_position;
   extern xyze_pos_t stored_position[SAVED_POSITIONS];
-
+  extern float stored_planner_e_position_mm[SAVED_POSITIONS];
   extern relative_t stored_axis_relative[SAVED_POSITIONS];
   extern feedRate_t stored_feedrate[SAVED_POSITIONS];
   extern uint8_t stored_fanspeed[SAVED_POSITIONS][FAN_COUNT];
@@ -327,6 +327,7 @@ float get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXES, bool 
 
 void get_cartesian_from_steppers();
 void set_current_from_steppers_for_axis(const AxisEnum axis);
+xyze_pos_t get_current_position_from_steppers();
 
 void quickstop_stepper();
 
@@ -335,6 +336,9 @@ void quickstop_stepper();
  * no kinematic translation. Used for homing axes and cartesian/core syncing.
  */
 void sync_plan_position();
+
+// Adopt the true machine position from the steppers after a silently-dropped move (fast-cancel). Not for endstop-aborted moves.
+void resync_position_from_steppers();
 
 #if HAS_EXTRUDERS
   void sync_plan_position_e();
@@ -479,6 +483,7 @@ void set_axis_is_at_home(const AxisEnum axis);
 inline void set_axis_unhomed(const AxisEnum axis)     { TERN_(HAS_ENDSTOPS, CBI(axes_homed, axis)); }
 inline void set_axis_untrusted(const AxisEnum axis)   { TERN_(HAS_ENDSTOPS, CBI(axes_trusted, axis)); }
 inline void set_all_unhomed()                         { TERN_(HAS_ENDSTOPS, axes_homed = axes_trusted = 0); }
+inline void set_all_untrusted()                       { TERN_(HAS_ENDSTOPS, axes_trusted = 0); }
 inline void set_axis_homed(const AxisEnum axis)       { TERN_(HAS_ENDSTOPS, SBI(axes_homed, axis)); }
 inline void set_axis_trusted(const AxisEnum axis)     { TERN_(HAS_ENDSTOPS, SBI(axes_trusted, axis)); }
 inline void set_all_homed()                           { TERN_(HAS_ENDSTOPS, axes_homed = axes_trusted = main_axes_mask); }

@@ -69,20 +69,33 @@
 // @section machine
 
 // Choose the name from boards.h that matches your setup
- #ifndef MOTHERBOARD
+#ifndef MOTHERBOARD
 
-   #ifdef ENV_CHARLIE
-     #define MOTHERBOARD BOARD_ESP32_HC_V4_1 
-   #elif defined(ENV_ALPHA3)
-     #define MOTHERBOARD BOARD_ESP32_HC_V1_5  
-   #else 
-     #define MOTHERBOARD BOARD_RAMPS_14_EFB
-   #endif
+  #ifdef ENV_CHARLIE
+    #define MOTHERBOARD BOARD_ESP32_HC_V4_1
+  #elif defined(ENV_ALPHA3)
+    #define MOTHERBOARD BOARD_ESP32_HC_V1_5
+  #elif defined(ENV_ALPHA4)
+    #define MOTHERBOARD BOARD_ESP32_HC_V2_4
+  #else
+    #define MOTHERBOARD BOARD_RAMPS_14_EFB
+  #endif
 
- #endif
+#endif
+
+
+// Toybox Alex: None of our printers are deltas, and the Z axis can't move due to gravity.
+// Enable this anyway since it is assumed that any time the steppers are off, the user may
+// move them manually.
+#define Z_CAN_FALL_DOWN
 
 
 #define TOYBOX_FAST_CMDS
+
+// Debug chatter for the fast-cancel/pause lifecycle (">> Fast Cancel", "Setting move stop
+// reason to"...). The protocol lines (fast-cancel-done, synced-after-stop, first_line_cleared)
+// and Error: lines are always printed.
+//#define TOYBOX_DEBUG_FAST_CMDS
 
 // @section serial
 
@@ -589,8 +602,6 @@
 #define TEMP_SENSOR_7 0
 #ifdef ENV_CHARLIE
     #define TEMP_SENSOR_BED 1 // Toybox Alex: should be 1 for heated bed, 0 otherwise
-#elif defined(ENV_ALPHA3)
-    #define TEMP_SENSOR_BED 0
 #else
     #define TEMP_SENSOR_BED 0
 #endif
@@ -729,15 +740,20 @@
       #define DEFAULT_Kp 28.205
       #define DEFAULT_Ki 5.530
       #define DEFAULT_Kd 35.961
-	#elif defined(ENV_ALPHA3)
-        #define DEFAULT_Kp  22.20
-        #define DEFAULT_Ki   1.08
-        #define DEFAULT_Kd 114.00	
-	#else
-        #define DEFAULT_Kp  22.20
-        #define DEFAULT_Ki   1.08
-        #define DEFAULT_Kd 114.00	
-	#endif
+	  #elif defined(ENV_ALPHA3)
+      #define DEFAULT_Kp  22.20
+      #define DEFAULT_Ki   1.08
+      #define DEFAULT_Kd 114.00
+    #elif defined(ENV_ALPHA4)
+      #define DEFAULT_Kp  15.33
+      #define DEFAULT_Ki   2.99
+      #define DEFAULT_Kd  19.63
+	  #else
+      // defaults
+      #define DEFAULT_Kp  22.20
+      #define DEFAULT_Ki   1.08
+      #define DEFAULT_Kd 114.00
+	  #endif
   #endif
 #else
   #define BANG_MAX 255    // Limit hotend current while in bang-bang mode; 255=full current
@@ -830,7 +846,7 @@
   // from FOPDT model - kp=.39 Tp=405 Tdead=66, Tc set to 79.2, aggressive factor of .15 (vs .1, 1, 10)
   #define DEFAULT_bedKp 44.81
   #define DEFAULT_bedKi 3.64
-  #define DEFAULT_bedKd 368.18  
+  #define DEFAULT_bedKd 368.18
 
   // FIND YOUR OWN: "M303 E-1 C8 S90" to run autotune on the bed at 90 degreesC for 8 cycles.
 #else
@@ -1260,7 +1276,11 @@
 #define Y_MIN_ENDSTOP_HIT_STATE HIGH
 #define Y_MAX_ENDSTOP_HIT_STATE LOW
 #define Z_MIN_ENDSTOP_HIT_STATE LOW
+#ifdef ENV_ALPHA4
+#define Z_MAX_ENDSTOP_HIT_STATE LOW
+#else
 #define Z_MAX_ENDSTOP_HIT_STATE HIGH
+#endif
 #define I_MIN_ENDSTOP_HIT_STATE HIGH
 #define I_MAX_ENDSTOP_HIT_STATE HIGH
 #define J_MIN_ENDSTOP_HIT_STATE HIGH
@@ -1325,9 +1345,9 @@
 
 #ifdef ENV_CHARLIE
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 94.1, 94.1, 800, 702.2 } //729.38
-#elif defined(ENV_ALPHA3)
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 94.15, 94.15, 399.5, 90 }
-#else 
+#else
   #define DEFAULT_AXIS_STEPS_PER_UNIT   { 80, 80, 400, 500 }
 #endif
 
@@ -1344,9 +1364,9 @@
 
 #ifdef ENV_CHARLIE
   #define DEFAULT_MAX_FEEDRATE          { 250, 250, 15, 30 }
-#elif defined(ENV_ALPHA3)
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define DEFAULT_MAX_FEEDRATE          { 300, 300, 10, 100 }
-#else 
+#else
   #define DEFAULT_MAX_FEEDRATE          { 300, 300, 5, 25 }
 #endif
 
@@ -1362,11 +1382,12 @@
  *                                      X, Y, Z [, I [, J [, K...]]], E0 [, E1[, E2...]]
  */
 #ifdef ENV_CHARLIE
-  #define DEFAULT_MAX_ACCELERATION      { 3000, 3000, 1000, 5000 }
- // #define DEFAULT_MAX_ACCELERATION      { 10000, 10000, 1000, 5000 }
-#elif defined(ENV_ALPHA3)
   #define DEFAULT_MAX_ACCELERATION      { 5000, 5000, 100, 5000 }
-#else 
+#elif defined(ENV_ALPHA3)
+  #define DEFAULT_MAX_ACCELERATION      { 5000, 5000, 1000, 3000 }
+#elif defined(ENV_ALPHA4)
+  #define DEFAULT_MAX_ACCELERATION      { 5000, 5000, 1000, 3000 }
+#else
   #define DEFAULT_MAX_ACCELERATION      { 3000, 3000, 100, 10000 }
 #endif
 
@@ -1389,7 +1410,7 @@
   #define DEFAULT_ACCELERATION          2000    // X, Y, Z and E acceleration for printing moves
   #define DEFAULT_RETRACT_ACCELERATION  5000     // E acceleration for retracts
   #define DEFAULT_TRAVEL_ACCELERATION   2000    // X, Y, Z acceleration for travel (non printing) moves
-#elif defined(ENV_ALPHA3)
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define DEFAULT_ACCELERATION          5000    // X, Y, Z and E acceleration for printing moves
   #define DEFAULT_RETRACT_ACCELERATION  1000    // E acceleration for retracts
   #define DEFAULT_TRAVEL_ACCELERATION   6000    // X, Y, Z acceleration for travel (non printing) moves
@@ -1464,7 +1485,10 @@
  * The probe replaces the Z-MIN endstop and is used for Z homing.
  * (Automatically enables USE_PROBE_FOR_Z_HOMING.)
  */
+
+#ifndef ENV_ALPHA4
 #define Z_MIN_PROBE_USES_Z_MIN_ENDSTOP_PIN
+#endif
 
 // Force the use of the probe for Z-axis homing
 //#define USE_PROBE_FOR_Z_HOMING
@@ -1483,7 +1507,10 @@
  *    - Normally-open (NO) also connect to 5V.
  */
 #ifdef ENV_CHARLIE
-#define Z_MIN_PROBE_PIN  PB12  
+  #define Z_MIN_PROBE_PIN  PB12
+#elif defined(ENV_ALPHA4)
+  #define Z_PROBE_CS1237
+  //#define TOYBOX_DEBUG_CS1237   // Verbose CS1237 load-cell logging (errors are always printed)
 #endif
 /**
  * Probe Type
@@ -1503,7 +1530,7 @@
  * A Fix-Mounted Probe either doesn't deploy or needs manual deployment.
  *   (e.g., an inductive probe or a nozzle-based probe-switch.)
  */
-#ifdef ENV_CHARLIE
+#if defined(ENV_CHARLIE) || defined(ENV_ALPHA4)
 #define FIX_MOUNTED_PROBE
 #endif
 /**
@@ -1704,6 +1731,8 @@
  */
 #ifdef ENV_ALPHA3
 #define NOZZLE_TO_PROBE_OFFSET { 10, 10, 0 }
+#elif defined(ENV_ALPHA4)
+#define NOZZLE_TO_PROBE_OFFSET { 0, 0, 0 }
 #elif defined(ENV_CHARLIE)
 #define NOZZLE_TO_PROBE_OFFSET { 11, 23, -3.5 }
 #endif
@@ -1717,10 +1746,38 @@
 // Most probes should stay away from the edges of the bed, but
 // with NOZZLE_AS_PROBE this can be negative for a wider probing area.
 #ifdef ENV_ALPHA3
-  #define PROBING_MARGIN 10
+#define PROBING_MARGIN 10
+#elif defined(ENV_ALPHA4)
+#define PROBING_MARGIN 0
 #elif defined(ENV_CHARLIE)
   #define PROBING_MARGIN 20
 #endif
+
+#ifdef ENV_CHARLIE
+
+// X and Y axis travel speed between probes.
+// Leave undefined to use the average of the current XY homing feedrate.
+#define XY_PROBE_FEEDRATE    (50*60) // (mm/min)
+
+// Feedrate for the first approach when double-probing (MULTIPLE_PROBING == 2)
+#define Z_PROBE_FEEDRATE_FAST  (10*60) // (mm/min)
+
+// Feedrate for the "accurate" probe of each point
+#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min)
+
+#elif defined(ENV_ALPHA4)
+
+// X and Y axis travel speed between probes.
+// Leave undefined to use the average of the current XY homing feedrate.
+#define XY_PROBE_FEEDRATE    (60*60) // (mm/min)
+
+// Feedrate for the first approach when double-probing (MULTIPLE_PROBING == 2)
+#define Z_PROBE_FEEDRATE_FAST  (10*60) // (mm/min)
+
+// Feedrate for the "accurate" probe of each point
+#define Z_PROBE_FEEDRATE_SLOW  (5*60)  // (mm/min)
+
+#else
 
 // X and Y axis travel speed between probes.
 // Leave undefined to use the average of the current XY homing feedrate.
@@ -1732,6 +1789,8 @@
 // Feedrate for the "accurate" probe of each point
 // Toybox Alex: M48 gave better repeatability with 10 mm/sec than 5 mm/sec
 #define Z_PROBE_FEEDRATE_SLOW (10*60) // (mm/min)
+
+#endif
 
 /**
  * Probe Activation Switch
@@ -1780,7 +1839,7 @@
  * A total of 3 or more adds more slow probes, taking the average.
  */
 #define MULTIPLE_PROBING 1
-#define EXTRA_PROBING    2 
+#define EXTRA_PROBING    2
 
 #ifdef ENV_CHARLIE
   #define MULTIPLE_PROBING_FOR_G28 // Toybox Alex: probe z more than once for G28
@@ -1800,13 +1859,14 @@
  * Example: 'M851 Z-5' with a CLEARANCE of 4  =>  9mm from bed to nozzle.
  *     But: 'M851 Z+1' with a CLEARANCE of 2  =>  2mm from bed to nozzle.
  */
-#define Z_CLEARANCE_DEPLOY_PROBE   10 // (mm) Z Clearance for Deploy/Stow
+#define Z_CLEARANCE_DEPLOY_PROBE    5 // (mm) Z Clearance for Deploy/Stow
 #define Z_CLEARANCE_BETWEEN_PROBES  3 // (mm) Z Clearance between probe points
 #define Z_CLEARANCE_MULTI_PROBE     3 // (mm) Z Clearance between multiple probes
 #define Z_PROBE_ERROR_TOLERANCE     3 // (mm) Tolerance for early trigger (<= -probe.offset.z + ZPET)
 // #define Z_AFTER_PROBING           5 // (mm) Z position after probing is done
 
-#define Z_PROBE_LOW_POINT          -3.5 // (mm) Farthest distance below the trigger-point to go before stopping
+// TODO (Toybox Alex): Change this for production printers. Prototypes have a sagging bed sometimes.
+#define Z_PROBE_LOW_POINT          -7.5 // (mm) Farthest distance below the trigger-point to go before stopping
 
 // For M851 provide ranges for adjusting the X, Y, and Z probe offsets
 //#define PROBE_OFFSET_XMIN -50   // (mm)
@@ -1890,11 +1950,11 @@
 
 
 #ifdef ENV_CHARLIE
-  #define INVERT_X_DIR true 
+  #define INVERT_X_DIR true
   #define INVERT_Y_DIR false
   #define INVERT_Z_DIR false
-#elif defined(ENV_ALPHA3)
-  #define INVERT_X_DIR true 
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
+  #define INVERT_X_DIR true
   #define INVERT_Y_DIR false
   #define INVERT_Z_DIR true
 #endif
@@ -1909,7 +1969,7 @@
 // @section extruder
 
 // For direct drive extruder v9 set to true, for geared extruder set to false.
-#ifdef ENV_ALPHA3
+#if defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define INVERT_E0_DIR true
 #elif defined(ENV_CHARLIE)
   #define INVERT_E0_DIR false
@@ -1925,7 +1985,7 @@
 
 // @section homing
 
-//#define NO_MOTION_BEFORE_HOMING // Inhibit movement until all axes have been homed. Also enable HOME_AFTER_DEACTIVATE for extra safety.
+#define NO_MOTION_BEFORE_HOMING // Inhibit movement until all axes have been homed. Also enable HOME_AFTER_DEACTIVATE for extra safety.
 #define HOME_AFTER_DEACTIVATE   // Require rehoming after steppers are deactivated. Also enable NO_MOTION_BEFORE_HOMING for extra safety.
 
 /**
@@ -1935,7 +1995,7 @@
  */
 //#define Z_IDLE_HEIGHT Z_HOME_POS
 
-#ifdef ENV_ALPHA3
+#if defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
 #define Z_CLEARANCE_FOR_HOMING  2   // (mm) Minimal Z height before homing (G28) for Z clearance above the bed, clamps, ...
 #endif                                      // You'll need this much clearance above Z_MAX_POS to avoid grinding.
 
@@ -1946,9 +2006,16 @@
 
 // Direction of endstops when homing; 1=MAX, -1=MIN
 // :[-1,1]
+
+#ifdef ENV_ALPHA4
+#define X_HOME_DIR 1
+#define Y_HOME_DIR 1
+#define Z_HOME_DIR 1
+#else
 #define X_HOME_DIR 1
 #define Y_HOME_DIR 1
 #define Z_HOME_DIR -1
+#endif
 //#define I_HOME_DIR -1
 //#define J_HOME_DIR -1
 //#define K_HOME_DIR -1
@@ -1979,26 +2046,32 @@
 #ifdef ENV_CHARLIE
   #define X_BED_SIZE 190
   #define Y_BED_SIZE 190
-#elif defined(ENV_ALPHA3)
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define X_BED_SIZE 80
   #define Y_BED_SIZE 80
-#else 
+#else
   #define X_BED_SIZE 200
   #define Y_BED_SIZE 200
 #endif
 
 // Travel limits (linear=mm, rotational=°) after homing, corresponding to endstop positions.
-#define X_MIN_POS 0
+#define X_MIN_POS -3
 #define Y_MIN_POS 0
-#define Z_MIN_POS 0
+
+#ifdef ENV_ALPHA4
+  #define Z_MIN_POS -5
+#else
+  #define Z_MIN_POS 0
+#endif
+
 #define X_MAX_POS X_BED_SIZE
 #define Y_MAX_POS Y_BED_SIZE
 
 #ifdef ENV_CHARLIE
   #define Z_MAX_POS 190
-#elif defined(ENV_ALPHA3)
+#elif defined(ENV_ALPHA3) || defined(ENV_ALPHA4)
   #define Z_MAX_POS 90
-#else 
+#else
   #define Z_MAX_POS 200
 #endif
 
@@ -2072,7 +2145,11 @@
  * For other boards you may need to define FIL_RUNOUT_PIN, FIL_RUNOUT2_PIN, etc.
  */
 #ifdef ENV_CHARLIE
-// #define FILAMENT_RUNOUT_SENSOR
+  // #define FILAMENT_RUNOUT_SENSOR
+  #if ENABLED(FILAMENT_RUNOUT_SENSOR)
+    // Charlie's hall sensor is sampled by ADC (FIL_HALL_PIN); the runout "pin" is a software state.
+    #define HAS_FAKE_RUNOUT_PIN
+  #endif
 #endif
 #if ENABLED(FILAMENT_RUNOUT_SENSOR)
   #define FIL_RUNOUT_ENABLED_DEFAULT true // Enable the sensor on startup. Override with M412 followed by M500.
@@ -2216,7 +2293,7 @@
  */
   //#define AUTO_BED_LEVELING_3POINT
   //#define AUTO_BED_LEVELING_LINEAR
-#ifdef ENV_CHARLIE
+#if defined(ENV_CHARLIE) || defined(ENV_ALPHA4)
   #define AUTO_BED_LEVELING_BILINEAR
 #endif
 //#define AUTO_BED_LEVELING_UBL
@@ -2269,11 +2346,19 @@
    * at which point movement will be level to the machine's XY plane.
    * The height can be set with M420 Z<height>
    */
-  #define ENABLE_LEVELING_FADE_HEIGHT
+  #ifndef ENV_ALPHA4
+    #define ENABLE_LEVELING_FADE_HEIGHT
+  #endif
+
+  // Toybox Alex: This shouldn't be to low. Setting it to low will cause the nozzle
+  // to grind against the print.
+
   #if ENABLED(ENABLE_LEVELING_FADE_HEIGHT)
-     // Toybox Alex: This shouldn't be too low. Setting it too low will cause the nozzle
-     // to grind against the print.
-    #define DEFAULT_LEVELING_FADE_HEIGHT 15.0
+    #ifdef ENV_ALPHA4
+      #define DEFAULT_LEVELING_FADE_HEIGHT 25.0
+    #else
+      #define DEFAULT_LEVELING_FADE_HEIGHT 15.0
+    #endif
   #endif
 
   /**
@@ -2303,7 +2388,11 @@
 #if ANY(AUTO_BED_LEVELING_LINEAR, AUTO_BED_LEVELING_BILINEAR)
 
   // Set the number of grid points per dimension.
+  #ifdef ENV_ALPHA4
+  #define GRID_MAX_POINTS_X 3
+  #else
   #define GRID_MAX_POINTS_X 6
+  #endif
   #define GRID_MAX_POINTS_Y GRID_MAX_POINTS_X
 
   // Probe along the Y axis, advancing X after each column
@@ -2469,6 +2558,8 @@
 // Homing speeds (linear=mm/min, rotational=°/min)
 #ifdef ENV_CHARLIE
 #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (4*60) } // X, Y, Z
+#elif defined(ENV_ALPHA4)
+#define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (10*60) }
 #else
 #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (4*60) }
 #endif
@@ -2476,7 +2567,7 @@
 //#define EDITABLE_HOMING_FEEDRATE
 
 // Validate that endstops are triggered on homing moves
-#ifdef ENV_CHARLIE
+#if defined(ENV_CHARLIE) || defined(ENV_ALPHA4)
 #define VALIDATE_HOMING_ENDSTOPS
 #endif
 // @section calibrate

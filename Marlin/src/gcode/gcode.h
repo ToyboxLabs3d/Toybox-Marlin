@@ -622,7 +622,7 @@ private:
 
   #if SAVED_POSITIONS
     static void G60();
-    static void G61(int8_t slot=-1);
+    static void G61(int16_t slot=-1);
   #endif
 
   #if ENABLED(GCODE_MOTION_MODES)
@@ -1339,6 +1339,15 @@ private:
    static void M10002();
    #if HAS_FILAMENT_SENSOR
    static void M10003();
+   #endif
+   #ifdef ENV_ALPHA4
+   static void M10010();
+   static void M10011();
+   static void M10012();
+   static void M10014();
+   #endif
+   #ifdef TOYBOX_PROBE_FUDGING
+   static void M10013();
    #endif
 
   static void T(const int8_t tool_index) IF_DISABLED(HAS_TOOLCHANGE, { UNUSED(tool_index); });

@@ -44,6 +44,12 @@
  *
  * With POWER_LOSS_RECOVERY or with AXISn_ROTATES:
  *   G92.9 : Set NATIVE Current Position to the given X [Y [Z [A [B [C [U [V [W ]]]]]]]] [E].
+ *
+ * Toybox Alex:
+ *   T : Also mark the given axes (all main axes if none given) as trusted/homed without moving.
+ *       For jog screens after M18 (HOME_AFTER_DEACTIVATE / NO_MOTION_BEFORE_HOMING refuse moves
+ *       on untrusted axes). The position stays whatever Marlin last believed, so M18 the axes
+ *       again when leaving the screen to untrust them.
  */
 void GcodeSuite::G92() {
 
@@ -111,6 +117,18 @@ void GcodeSuite::G92() {
         }
       }
       break;
+  }
+
+  if (parser.seen_test('T')) {
+    bool any_axis = false;
+    LOOP_NUM_AXES(i) {
+      if (parser.seenval(AXIS_CHAR(i))) {
+        any_axis = true;
+        set_axis_homed((AxisEnum)i);
+        set_axis_trusted((AxisEnum)i);
+      }
+    }
+    if (!any_axis) set_all_homed();
   }
 
   #if ENABLED(CNC_COORDINATE_SYSTEMS)

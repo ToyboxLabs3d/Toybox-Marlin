@@ -297,7 +297,7 @@ typedef struct PlannerBlock {
     block_laser_t laser;
   #endif
 
-  int32_t line_number;              
+  int32_t line_number;
 
   void reset() { memset((char*)this, 0, sizeof(*this)); }
 
@@ -557,12 +557,33 @@ class Planner {
       }
     #endif
     #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
+    /**
+     * Line-boundary hold (fast-pause / filament runout).
+     *
+     * Main context sets need_to_clear. The stepper ISR finishes the line it is on and, at the
+     * first block of a different line, parks: it records that line in _first_line_cleared, sets
+     * parked_at_line_boundary and keeps returning nullptr. It never touches the ring itself --
+     * clearing from the ISR raced _buffer_steps() (a block being appended would re-expose
+     * already-executed blocks). Main context then drops the held blocks with clear_held_blocks()
+     * under stepper.suspend(), resyncs the position and releases the hold.
+     */
     static std::atomic<bool> need_to_clear;
-    static void process_cleared_lines();
+    static std::atomic<bool> parked_at_line_boundary;
+    static void hold_at_line_boundary() { parked_at_line_boundary = false; need_to_clear = true; }
+    static void release_line_boundary_hold() { need_to_clear = false; parked_at_line_boundary = false; }
+    static bool clear_held_blocks();
+    static long take_first_line_cleared() { return _first_line_cleared.exchange(NO_LINE_NUMBER); }   // line the ISR parked on, if any
+    static void report_first_line_cleared(const long line);
+    static void clear_cleared_lines();
+    static long last_line_number_processed() { return _last_line_number_processed; }   // last line the steppers started
     #endif
-    
+    #if ENABLED(TOYBOX_FAST_CMDS)
+    static std::atomic<bool> isr_cleared_nonmove_recalc;   // set by get_current_block() in ISR, read and cleared by report_isr_errors()
+    static void report_isr_errors();
+    #endif
+
     private:
-    
+
     #if HAS_FILAMENT_SENSOR || ENABLED(TOYBOX_FAST_CMDS)
     static long _last_line_number_processed;
     static std::atomic<long> _first_line_cleared;
@@ -994,6 +1015,11 @@ class Planner {
     // Called to force a quick stop of the machine (for example, when
     // a Full Shutdown is required, or when endstops are hit)
     static void quick_stop();
+
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      // Ramp the in-flight motion to a stop within accel limits, then drop the rest of the buffer.
+      static void decelerate_and_flush();
+    #endif
 
     #if ENABLED(REALTIME_REPORTING_COMMANDS)
       // Force a quick pause of the machine (e.g., when a pause is required in the middle of move).

@@ -27,8 +27,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-  #if ENABLED(TOYBOX_FAST_CMDS)
-extern bool stop_running_move;
+#if ENABLED(TOYBOX_FAST_CMDS)
+
+  enum class MoveStopReason: uint8_t {
+    None,
+    FastCancel,
+    FastPause,
+  };
+
+  void set_move_stop_reason(MoveStopReason reason);
+  MoveStopReason get_move_stop_reason();
+  FSTR_P move_stop_reason_name(const MoveStopReason reason);
+  bool moves_should_stop();
+  bool move_stop_pending();   // a fast-cancel/pause has been handled and not yet finished (any reason set)
+  
 #endif
 
 void stop();

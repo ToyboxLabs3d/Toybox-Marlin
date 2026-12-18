@@ -1,0 +1,212 @@
+name: Build & Release
+
+# Every push builds all Toybox PIO environments through the full release pipeline (compile,
+# verify embedded build number, write .info.txt) so breakage shows up immediately.
+# Marlin/src/gcode/toybox/build_numbers.h is also checked against the release tags in HEAD's
+# history (tools/lib/build_info.sh --check). The publish steps (artifact + GitHub release) only run
+# for envs whose BUILD_NUMBER changed in build_numbers.h on a release branch, or on manual dispatch.
+# Local equivalents: tools/lib/build_info.sh, tools/make_release.sh.
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - docs/**
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Release target to publish
+        required: false
+        default: all
+        type: choice
+        options: [all, Alpha4, Alpha3, Charlie]
+      force_release:
+        description: Rebuild and update releases even if their tags already exist
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: Build everything, publish nothing (overrides target_env / force_release)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  # Pushes to these branches may publish releases when a BUILD_NUMBER changes.
+  RELEASE_BRANCHES: Alpha4
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Build target matrix and decide which envs to publish
+        id: targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_ENV: ${{ inputs.target_env || 'all' }}
+          BEFORE_SHA: ${{ github.event.before }}
+          FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.force_release }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          targets=(Alpha4 Alpha3 Charlie)
+          header=Marlin/src/gcode/toybox/build_numbers.h
+
+          # Which envs may publish, and (for pushes) the previous header to diff against.
+          candidates="" old_header="" reason=""
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$DRY_RUN" = true ]; then
+            reason="manual dispatch with dry_run"
+          elif [ "$EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$TARGET_ENV" = all ]; then candidates="${targets[*]}"; else candidates="$TARGET_ENV"; fi
+            reason="manual dispatch"
+          elif [ "$EVENT_NAME" != push ]; then
+            reason="event '$EVENT_NAME' never publishes"
+          elif [[ " $RELEASE_BRANCHES " != *" $REF_NAME "* ]]; then
+            reason="branch '$REF_NAME' is not a release branch"
+          elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = 0000000000000000000000000000000000000000 ]; then
+            reason="no previous commit to compare against (new branch)"
+          elif ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            reason="previous commit ${BEFORE_SHA:0:10} unavailable (force push?)"
+          elif ! git show "${BEFORE_SHA}:${header}" > /tmp/old_build_numbers.h 2>/dev/null; then
+            reason="${header} did not exist in previous commit ${BEFORE_SHA:0:10}"
+          else
+            candidates="${targets[*]}" old_header=/tmp/old_build_numbers.h
+            reason="no BUILD_NUMBER changed"
+          fi
+          force_flag=""; [ "$FORCE_RELEASE" = true ] && force_flag=--force
+
+          entries=()
+          for t in "${targets[@]}"; do
+            info=$(tools/lib/build_info.sh "$t")
+            number=$(sed -n 's/^build_number: //p' <<<"$info")
+            version=$(sed -n 's/^version: //p' <<<"$info")
+            tag=$(sed -n 's/^tag: //p' <<<"$info")
+            publish=false
+            if [[ " $candidates " == *" $t "* ]]; then
+              if [ -n "$old_header" ]; then
+                old_number=$(tools/lib/build_info.sh "$t" --header "$old_header" 2>/dev/null | sed -n 's/^build_number: //p' || true)
+                if [ "$number" != "$old_number" ]; then publish=true; reason="BUILD_NUMBER changed"; fi
+              else
+                publish=true
+              fi
+            fi
+            # Header vs. release tags (tools/lib/build_info.sh); a mismatch fails the whole run.
+            if [ "$publish" = true ]; then
+              tools/lib/build_info.sh "$t" --check --publish $force_flag >/dev/null
+            else
+              tools/lib/build_info.sh "$t" --check >/dev/null
+            fi
+            entries+=("$(jq -cn --arg t "$t" --arg n "$number" --arg v "$version" --arg tag "$tag" --argjson p "$publish" \
+              '{target_env:$t,publish:$p,build_number:$n,version:$v,tag:$tag}')")
+          done
+
+          all=$(printf '%s\n' "${entries[@]}")
+          echo "matrix=$(jq -cs '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
+          echo "Building: $(jq -rs 'map(.target_env) | join(", ")' <<<"$all")"
+          echo "Publishing: $(jq -rs 'map(select(.publish) | .target_env) | join(", ") | if . == "" then "none" else . end' <<<"$all") ($reason)"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    name: ${{ matrix.publish && 'release' || 'build' }} ${{ matrix.target_env }}
+    runs-on: ubuntu-latest
+    env:
+      TARGET_ENV: ${{ matrix.target_env }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-packages-${{ runner.os }}-${{ hashFiles('platformio.ini', 'ini/*.ini') }}
+          restore-keys: platformio-packages-${{ runner.os }}-
+      - name: Install PlatformIO
+        run: |
+          python -m pip install --upgrade pip
+          pip install -U platformio
+      - name: Build firmware image
+        run: pio run -e "${TARGET_ENV}"
+      - name: Verify embedded build number, name binary, write build info
+        id: hash
+        env:
+          PIO_ACTIVATE_PATH: /dev/null  # common.sh helpers only; PlatformIO is already installed
+          VERSION: ${{ matrix.version }}
+          BUILD_NUMBER: ${{ matrix.build_number }}
+          PUBLISH: ${{ matrix.publish }}
+        shell: bash
+        run: |
+          source tools/lib/common.sh
+          bin=".pio/build/${TARGET_ENV}/firmware.bin"
+          if [ ! -f "$bin" ]; then
+            echo "No firmware.bin was produced at ${bin}"
+            find .pio/build -maxdepth 2 -type f | sort
+            exit 1
+          fi
+          # Same sanity check as tools/make_release.sh: the binary must report the build we think it is.
+          bin_build=$(strings "$bin" | grep -o 'Toybox-marlin BUILD: [0-9-]*' | awk 'NR==1 {print $3}')
+          echo "Embedded build string: ${bin_build:-<none>}; expected ${BUILD_NUMBER}"
+          if [ "$bin_build" != "$BUILD_NUMBER" ]; then
+            echo "Build number mismatch between binary and build_numbers.h"
+            exit 1
+          fi
+          short_sha=$(git rev-parse --short HEAD)
+          stamp=$(date -u +%Y.%m.%d)
+          base="HC32-Marlin-${TARGET_ENV}_${BUILD_NUMBER}-${short_sha}-${stamp}"
+          mkdir -p release
+          cp "$bin" "release/${base}.bin"
+          info_file=$(write_build_info_file "release/${base}.bin" "${BUILD_NUMBER}" "${VERSION}")
+          {
+            echo "firmware_path=release/${base}.bin"
+            echo "info_path=${info_file}"
+            echo "asset_basename=${base}"
+            echo "sha256=$(sed -n 's/^sha256: //p' "$info_file")"
+          } >> "$GITHUB_OUTPUT"
+          {
+            if [ "$PUBLISH" = true ]; then
+              echo "## ${TARGET_ENV}: release build ${BUILD_NUMBER}"
+            else
+              echo "## ${TARGET_ENV}: CI verification build (not published)"
+            fi
+            echo '```'
+            cat "$info_file"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload binary artifact
+        if: matrix.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.hash.outputs.asset_basename }}
+          path: release/
+          if-no-files-found: error
+      - name: Create GitHub release
+        if: matrix.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.tag }}
+          name: ${{ matrix.target_env }} v${{ matrix.version }} (Build ${{ matrix.build_number }})
+          make_latest: true
+          files: |
+            ${{ steps.hash.outputs.firmware_path }}
+            ${{ steps.hash.outputs.info_path }}
+          overwrite_files: true
+          body: |
+            Firmware release: ${{ matrix.target_env }} v${{ matrix.version }} (build ${{ matrix.build_number }})
+
+            SHA256:
+            `${{ steps.hash.outputs.sha256 }}`

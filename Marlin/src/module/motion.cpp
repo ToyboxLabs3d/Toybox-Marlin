@@ -77,6 +77,10 @@
   #include "../feature/bedlevel/bdl/bdl.h"
 #endif
 
+#ifdef ENV_ALPHA4
+#include "../HAL/HC32/cs1237.h"
+#endif
+
 // Relative Mode. Enable with G91, disable with G90.
 bool relative_mode; // = false
 
@@ -111,7 +115,7 @@ xyze_pos_t destination; // {0}
 #if SAVED_POSITIONS
   Flags<SAVED_POSITIONS> did_save_position;
   xyze_pos_t stored_position[SAVED_POSITIONS];
-
+  float stored_planner_e_position_mm[SAVED_POSITIONS];
   relative_t stored_axis_relative[SAVED_POSITIONS];
   feedRate_t stored_feedrate[SAVED_POSITIONS];
   uint8_t stored_fanspeed[SAVED_POSITIONS][FAN_COUNT];
@@ -1028,6 +1032,14 @@ void get_cartesian_from_steppers() {
   #endif
 }
 
+xyze_pos_t get_current_position_from_steppers() {
+  get_cartesian_from_steppers();
+  xyze_pos_t pos = cartes;
+  TERN_(HAS_EXTRUDERS, pos.e = planner.get_axis_position_mm(E_AXIS));
+  TERN_(HAS_POSITION_MODIFIERS, planner.unapply_modifiers(pos, true));
+  return pos;
+}
+
 /**
  * Set the current_position for an axis based on
  * the stepper positions, removing any leveling that
@@ -1051,6 +1063,11 @@ void set_current_from_steppers_for_axis(const AxisEnum axis) {
     current_position = pos;
   else
     current_position[axis] = pos[axis];
+}
+
+void resync_position_from_steppers() {
+  set_current_from_steppers_for_axis(ALL_AXES_ENUM);
+  sync_plan_position();
 }
 
 /**
@@ -1226,6 +1243,11 @@ void do_blocking_move_to(NUM_AXIS_ARGS_(const_float_t) const_feedRate_t fr_mm_s/
   #endif
 
   planner.synchronize();
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel drops queued moves silently, so adopt the real stepper position instead of the unreached target.
+    if (moves_should_stop()) resync_position_from_steppers();
+  #endif
 }
 
 void do_blocking_move_to(const xy_pos_t &raw, const_feedRate_t fr_mm_s/*=0.0f*/) {
@@ -2164,7 +2186,7 @@ void prepare_line_to_destination() {
       }
     }
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -2173,7 +2195,7 @@ void prepare_line_to_destination() {
 
   if (TERN0(DUAL_X_CARRIAGE, dual_x_carriage_unpark())) return;
 
-  if (
+  const bool position_already_updated = (
     #if UBL_SEGMENTED
       #if IS_KINEMATIC // UBL using Kinematic / Cartesian cases as a workaround for now.
         bedlevel.line_to_destination_segmented(MMS_SCALED(feedrate_mm_s))
@@ -2185,7 +2207,21 @@ void prepare_line_to_destination() {
     #else
       line_to_destination_cartesian()
     #endif
-  ) return;
+  );
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel/pause can run inside buffer_line() above (idle() while waiting for a planner
+    // slot). The move was then refused and fast_cancel() already adopted the true stop position,
+    // but the leveling leaf code may have set current_position = destination before the wait
+    // (bilinear line_to_destination), and the assignment below would do the same. Re-adopt the
+    // stepper position instead of claiming a destination that was never reached.
+    if (moves_should_stop()) {
+      resync_position_from_steppers();
+      return;
+    }
+  #endif
+
+  if (position_already_updated) return;
 
   current_position = destination;
 }
@@ -2456,7 +2492,7 @@ void prepare_line_to_destination() {
     const bool is_home_dir = (axis_home_dir > 0) == (distance > 0);
 
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -2499,23 +2535,25 @@ void prepare_line_to_destination() {
       // Get the ABC or XYZ positions in mm
       abce_pos_t target = planner.get_axis_positions_mm();
 
+      #if ENABLED(TOYBOX_FAST_CMDS)
+        // Bail before zeroing the planner position so planner/current/physical stay consistent on cancel.
+        if(moves_should_stop()){
+          return;
+        }
+      #endif
+
       target[axis] = 0;                         // Set the single homing axis to 0
       planner.set_machine_position_mm(target);  // Update the machine position
 
       #if HAS_DIST_MM_ARG
         const xyze_float_t cart_dist_mm{0};
       #endif
-      #if ENABLED(TOYBOX_FAST_CMDS)
-        if(stop_running_move){
-          return;
-        }
-      #endif
       // Set delta/cartesian axes directly
       target[axis] = distance;                  // The move will be towards the endstop
       planner.buffer_segment(target OPTARG(HAS_DIST_MM_ARG, cart_dist_mm), home_fr_mm_s, active_extruder);
     #endif
     #if ENABLED(TOYBOX_FAST_CMDS)
-      if(stop_running_move){
+      if(moves_should_stop()){
         return;
       }
     #endif
@@ -2794,6 +2832,13 @@ void prepare_line_to_destination() {
 
         // Tell the Bed Distance Sensor we're Z homing
         TERN_(BD_SENSOR, bdl.config_state = BDS_HOMING_Z);
+// seems like this doesn't do anything.
+#ifdef ENV_ALPHA4
+        #error "Toybox Alex: Seems broken. This #define combination not used"
+        //CS1237 initial values
+        cs1237_set_zero(&cs1237);
+        cs1237.homing_flg = 1;
+#endif
       }
     #endif
 
@@ -3053,7 +3098,9 @@ void prepare_line_to_destination() {
     #else // CARTESIAN / CORE / MARKFORGED_XY / MARKFORGED_YX
 
       #if ENABLED(TOYBOX_FAST_CMDS)
-      if(!stop_running_move)
+      if(moves_should_stop())
+        set_axis_untrusted(axis);     // interrupted home: require a re-home instead of trusting a partial position
+      else
       #endif
       {
         set_axis_is_at_home(axis);

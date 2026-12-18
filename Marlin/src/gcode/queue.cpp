@@ -229,12 +229,25 @@ void GCodeQueue::enqueue_now_P(PGM_P const pgcode) {
 }
 
 
+#define PS_NORMAL 0
+#define PS_EOL    1
+#define PS_QUOTED 2
+#define PS_PAREN  3
+#define PS_ESC    4
+
 void GCodeQueue::clear(){
   ring_buffer.clear();
   #if ENABLED(TOYBOX_FAST_CMDS)
   for (uint8_t i = 0; i < NUM_SERIAL; i++) {
+    // Drop the half-received line AND its parser state: if the cancel landed inside a ';' comment
+    // (PS_EOL) the next line the host sends would otherwise be swallowed up to its newline.
     serial_state[i].count = 0;
+    serial_state[i].input_state = PS_NORMAL;
   }
+  // Pending injected commands would survive the clear (and keep clear_queue_and_serial()'s
+  // has_commands_queued() loop spinning forever); they belong to the cancelled job too.
+  injected_commands_P = nullptr;
+  injected_commands[0] = '\0';
   #endif
 }
 
@@ -346,12 +359,6 @@ FORCE_INLINE bool is_M29(const char * const cmd) {  // matches "M29" & "M29 ", b
   return m29 && !NUMERIC(m29[3]);
 }
 
-#define PS_NORMAL 0
-#define PS_EOL    1
-#define PS_QUOTED 2
-#define PS_PAREN  3
-#define PS_ESC    4
-
 inline void process_stream_char(const char c, uint8_t &sis, char (&buff)[MAX_CMD_SIZE], int &ind) {
 
   if (sis == PS_EOL) return;    // EOL comment or overflow
@@ -420,8 +427,10 @@ inline bool process_line_done(uint8_t &sis, char (&buff)[MAX_CMD_SIZE], int &ind
 }
 
 
-static bool current_or_last_line_number(int64_t line_number, int64_t current_line_number, int64_t modulus){
-  return line_number == current_line_number || line_number == ((current_line_number -1 + modulus) % modulus);
+static bool current_or_last_line_number(int64_t line_number, int64_t current_line_number, int64_t modulus) {
+  return line_number == current_line_number                        // 重复行 (Repeated line)
+      || line_number == (current_line_number + 1) % modulus       // 取模递增（正常情形）(Modular increment, normal case)
+      || line_number == current_line_number + 1;                  // 线性递增（超过模数时兜底）(Linear increment, fallback when exceeding modulus)
 }
 
 /**
@@ -699,6 +708,13 @@ void GCodeQueue::exhaust() {
  * Get the next command in the queue, optionally log it to SD, then dispatch it
  */
 void GCodeQueue::advance() {
+
+  #if ENABLED(TOYBOX_FAST_CMDS)
+    // A fast-cancel/pause is being finished by loop(): run nothing (not even injected commands)
+    // until the host has been told it may resume, or the command would execute with its motion
+    // refused and its "ok" suppressed.
+    if (move_stop_pending()) return;
+  #endif
 
   // Process immediate commands
   if (process_injected_command_P() || process_injected_command()) return;

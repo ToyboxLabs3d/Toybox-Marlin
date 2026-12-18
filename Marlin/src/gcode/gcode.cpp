@@ -72,6 +72,9 @@ GcodeSuite gcode;
 #endif
 
 #include "../MarlinCore.h" // for idle, kill
+#if ENABLED(TOYBOX_FAST_CMDS)
+  #include "../feature/toybox/fast_commands.h"
+#endif
 
 // Inactivity shutdown
 millis_t GcodeSuite::previous_move_ms = 0,
@@ -249,7 +252,14 @@ void GcodeSuite::get_destination_from_command() {
  */
 void GcodeSuite::dwell(millis_t time) {
   time += millis();
-  while (PENDING(millis(), time)) idle();
+  while (PENDING(millis(), time)){
+    #ifdef TOYBOX_FAST_CMDS
+      if(fast_cmd_abort_wait()){   // cancel, or pause (the dwell line is then replayed by the host)
+        return;
+      }
+    #endif
+    idle();
+  }
 }
 
 /**
@@ -1163,6 +1173,16 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
       #endif
       case 10004: break;                                        // M10004 do nothing, handled by emergency parser         
       case 10005: break;                                        // M10005 do nothing, handled by emergency parser
+      #ifdef ENV_ALPHA4
+      case 10010: M10010(); break;   // 设置阈值 (Set threshold)
+      case 10011: M10011(); break;  // 查询当前压力值 (Query current pressure value)
+      case 10012: M10012(); break;  // 查询零值 (Query zero value)
+      case 10014: M10014(); break;  // CS1237 sensor-fault test hook (S1 arm / S0 release)
+      #endif
+      #ifdef TOYBOX_PROBE_FUDGING
+      case 10013: M10013(); break;  // set probing z-offset fudge factor
+      #endif
+      
       default: parser.unknown_command_warning(); break;
     }
     break;
@@ -1187,11 +1207,22 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
   if (!no_ok
   #if ENABLED(TOYBOX_FAST_CMDS)
     // Toybox Alex: If we're in the middle of a fast cancel, then we just cleared the queue.
-    // This means the current command is no longer valid. If we try to send and "ok" it will
+    // This means the current command is no longer valid. If we try to send an "ok" it will
     // just be the wrong line number.
-    && !stop_running_move
+    && !moves_should_stop()
+    // Same for a fast-pause that cut this handler short (its motion refused or its wait aborted).
+    && !fast_pause_handler_interrupted()
   #endif
   ) {
+    #if ENABLED(TOYBOX_FAST_CMDS)
+      long n;
+      if (get_move_stop_reason() == MoveStopReason::FastPause && (n = parser.get_line_number()) != NO_LINE_NUMBER) {
+        // A fast-pause nested in this handler cleared the ring buffer, so the slot ok_to_send()
+        // would read is stale. The line finished normally: ack it by its own number.
+        queue.ok_to_send(&n);
+      }
+      else
+    #endif
     queue.ok_to_send();
   }
 

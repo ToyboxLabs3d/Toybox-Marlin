@@ -634,15 +634,29 @@ class Stepper {
     }
     static void mark_axis_enabled(const AxisEnum axis E_OPTARG(const uint8_t eindex=0)) {
       SBI(axis_enabled.bits, INDEX_OF_AXIS(axis, eindex));
-      TERN_(HAS_Z_AXIS, if (axis == Z_AXIS) z_min_trusted = true);
       // TODO: DELTA should have "Z" state affect all (ABC) motors and treat "XY" on/off as meaningless
+
+      #if HAS_Z_AXIS
+        if (axis == Z_AXIS && !z_min_trusted) {
+          // set z_min_trusted but rely on current_position.z being set
+          //earlier, since by now it's already been read and it's too late.
+          z_min_trusted = true;
+        }
+      #endif
     }
     static void mark_axis_disabled(const AxisEnum axis E_OPTARG(const uint8_t eindex=0)) {
       CBI(axis_enabled.bits, INDEX_OF_AXIS(axis, eindex));
       #if HAS_Z_AXIS
         if (TERN0(Z_CAN_FALL_DOWN, axis == Z_AXIS)) {
           z_min_trusted = false;
-          current_position.z = 0;
+          // set z to Z_MIN_POS here since enable may be called after reading of current_position.z
+          current_position.z = Z_MIN_POS;
+          // Every normal caller (M18/M84, finish_and_disable, idle timeout) synchronizes first, so
+          // the planner is empty here. The exception is kill()/minkill(): interrupts are off and the
+          // planner may be full; sync_plan_position() would then append a sync block and spin in
+          // get_next_free_block() forever (Z/E never powered off, no PSU-off, WDT reset instead of
+          // a held kill). Nothing can consume those blocks any more, so don't try to sync into them.
+          if (!planner.has_blocks_queued()) sync_plan_position();
         }
       #endif
       // TODO: DELTA should have "Z" state affect all (ABC) motors and treat "XY" on/off as meaningless

@@ -54,12 +54,32 @@
  *   W<offset> - Restore 9th axis, applying the given offset (default 0)
  *
  *   If no axes are specified then all axes are restored.
+ * 
+ *  Toybox Alex: Additional params:
+ *  Q - Restore feedrate
+ *  R - Restore axis relative mode
+ *  T - Restore hot end temperature
+ *  U - Restore fan speed. Note: If if the fan auto-off temperature was set, this will not restore it.
+ *  V - Restore bed temperature
  */
-void GcodeSuite::G61(int8_t slot/*=-1*/) {
+void GcodeSuite::G61(int16_t slot/*=-1*/) {
 
-  if (slot < 0) slot = parser.byteval('S');
+  if (slot < 0) slot = parser.byteval('S'); // int16_t: a slot >= 128 must stay positive so the range check below rejects it
 
-  #define SYNC_E(E) planner.set_e_position_mm(current_position.e = (E))
+  #if ENABLED(TOYBOX_DEBUG_G60_G61)
+    #define SYNC_E_DEBUG(...) SERIAL_ECHOLNPGM(__VA_ARGS__)
+  #else
+    #define SYNC_E_DEBUG(...) NOOP
+  #endif
+  #define SYNC_E(motion_e, planner_e) do { \
+    SYNC_E_DEBUG("Restoring motion E to ", (motion_e), " from current_position.e ", \
+        current_position.e, " new planner e pos (modifiers unapplied): ", (planner_e), \
+        " current value (modifiers applied): ", planner.get_axis_position_mm(E_AXIS)); \
+    current_position.e = (motion_e); \
+    planner.set_e_position_mm(planner_e); \
+    SYNC_E_DEBUG("Restored motion E to current_position.e ", \
+        current_position.e, " planner e pos to ", planner.get_axis_position_mm(E_AXIS)); \
+  } while(0)
 
   if (SAVED_POSITIONS < 256 && slot >= SAVED_POSITIONS) {
     SERIAL_ERROR_MSG(STR_INVALID_POS_SLOT STRINGIFY(SAVED_POSITIONS));
@@ -68,6 +88,9 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
 
   // No saved position? No axes being restored?
   if (!did_save_position[slot]) return;
+
+  SERIAL_ECHOLNPGM(STR_RESTORING_POSITION, slot);
+  // GcodeSuite::M209_report();
 
 
   const bool restore_feedrate = parser.boolval('Q');
@@ -117,8 +140,9 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
     // Move to the saved position, all axes except E
     do_blocking_move_to(stored_position[slot], feedrate_mm_s);
     // Just set E to the saved position without moving it
-    TERN_(HAS_EXTRUDERS, SYNC_E(stored_position[slot].e));
+    TERN_(HAS_EXTRUDERS, SYNC_E(stored_position[slot].e, stored_planner_e_position_mm[slot]));
     report_current_position();
+    // GcodeSuite::M209_report();
     return;
   }
 
@@ -139,15 +163,19 @@ void GcodeSuite::G61(int8_t slot/*=-1*/) {
 
   #if HAS_EXTRUDERS
     if (parser.seen('E')) {
-      epos += parser.value_axis_units(E_AXIS);
+      const float e_offset = parser.value_axis_units(E_AXIS);
+      epos += e_offset;
       DEBUG_ECHOPGM(" E", epos);
-      SYNC_E(epos);
+      // The offset shifts the E coordinate without moving: planner and motion must shift together,
+      // otherwise the next E move physically extrudes the offset on top of what the G-code asks for.
+      SYNC_E(epos, stored_planner_e_position_mm[slot] + e_offset);
     }
   #endif
 
   DEBUG_EOL();
 
   report_current_position();
+  // GcodeSuite::M209_report();
 }
 
 #endif // SAVED_POSITIONS

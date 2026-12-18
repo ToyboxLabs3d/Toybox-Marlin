@@ -88,7 +88,6 @@
 #ifndef Z_MIN_PROBE_PIN
   #define Z_MIN_PROBE_PIN                   -1 
 #endif
-
 //
 // Filament Runout Sensor
 //
