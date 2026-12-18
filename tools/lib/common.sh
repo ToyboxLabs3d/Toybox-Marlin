@@ -19,3 +19,22 @@ warn()    { echo 1>&2 "${C_BOLD}${C_YELLOW}[WARN] $*${C_RESET}"; }
 err()     { echo 1>&2 "${C_BOLD}${C_RED}[ERROR] $*${C_RESET}"; }
 
 
+
+# ---- Build numbers (Marlin/src/gcode/toybox/build_numbers.h) ----
+# See tools/lib/build_info.sh for read_build_numbers / check_build_tag / write_build_info_file.
+BUILD_NUMBERS_H="${BUILD_NUMBERS_H:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/Marlin/src/gcode/toybox/build_numbers.h}"
+
+# Macro selecting the env's block in build_numbers.h.
+build_env_define() {
+    case "$1" in
+        Alpha4)  echo ENV_ALPHA4 ;;
+        Alpha3)  echo ENV_ALPHA3 ;;
+        Charlie) echo ENV_CHARLIE ;;
+        *)
+            err "unknown env: $1"
+            return 1 ;;
+    esac
+}
+
+# Skip if build_info.sh is the running script (it sources common.sh itself).
+declare -F read_build_numbers >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/build_info.sh"
